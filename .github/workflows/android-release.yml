@@ -116,19 +116,23 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
 
-          # Read the expected signing certificate directly from the configured keystore alias.
           EXPECTED_CERT="$(keytool -list -v -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          test -n "$EXPECTED_CERT" || { echo "::error::Could not read SHA-256 certificate fingerprint from the release keystore."; exit 1; }
+          test -n "$EXPECTED_CERT" || { echo "::error::Could not read SHA-256 fingerprint from the release keystore."; exit 1; }
 
-          # Verify the APK cryptographically and ensure it was signed by the expected certificate.
           "$APKSIGNER" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apk-signature.txt"
           APK_CERT="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: *//p' "$RUNNER_TEMP/apk-signature.txt" | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test -n "$APK_CERT" || { echo "::error::APK has no verifiable signer certificate."; exit 1; }
           test "$APK_CERT" = "$EXPECTED_CERT" || { echo "::error::APK signer does not match the configured release keystore."; exit 1; }
 
-          # AABs use JAR signing. Verify the signature, then compare its signer certificate.
           jarsigner -verify -verbose -certs "$AAB" > "$RUNNER_TEMP/aab-verification.txt" 2>&1
-          grep -Eq '^jar verified\.?
+          grep -Fq 'jar verified.' "$RUNNER_TEMP/aab-verification.txt" || { cat "$RUNNER_TEMP/aab-verification.txt"; echo "::error::AAB signature verification did not report a verified JAR."; exit 1; }
+          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/aab-certificate.txt"
+          AAB_CERT="$(awk '/SHA256:/{print $2; exit}' "$RUNNER_TEMP/aab-certificate.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          test -n "$AAB_CERT" || { echo "::error::AAB has no signer certificate."; exit 1; }
+          test "$AAB_CERT" = "$EXPECTED_CERT" || { echo "::error::AAB signer does not match the configured release keystore."; exit 1; }
+
+          echo "APK and AAB signatures are valid and match the configured OMINO release certificate."
+
       - name: Prepare release files
         shell: bash
         run: |
