@@ -149,27 +149,3 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 30
- "$RUNNER_TEMP/aab-verification.txt" || { cat "$RUNNER_TEMP/aab-verification.txt"; echo "::error::AAB signature verification did not report a verified JAR."; exit 1; }
-          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/aab-certificate.txt"
-          AAB_CERT="$(awk '/SHA256:/{print $2; exit}' "$RUNNER_TEMP/aab-certificate.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          test -n "$AAB_CERT" || { echo "::error::AAB has no signer certificate."; exit 1; }
-          test "$AAB_CERT" = "$EXPECTED_CERT" || { echo "::error::AAB signer does not match the configured release keystore."; exit 1; }
-
-          echo "APK and AAB signatures are valid and match the configured OMINO release certificate."
-
-      - name: Prepare release files
-        shell: bash
-        run: |
-          mkdir -p dist
-          VERSION="0.1.0-beta.${GITHUB_RUN_NUMBER}"
-          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "dist/OMINO-${OMINO_APP_VARIANT}-${VERSION}.apk"
-          cp apps/mobile/android/app/build/outputs/bundle/release/app-release.aab "dist/OMINO-${OMINO_APP_VARIANT}-${VERSION}.aab"
-          sha256sum dist/*.apk dist/*.aab > "dist/OMINO-${OMINO_APP_VARIANT}-SHA256SUMS.txt"
-
-      - name: Upload beta artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: omino-android-beta-${{ matrix.variant }}
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 30
