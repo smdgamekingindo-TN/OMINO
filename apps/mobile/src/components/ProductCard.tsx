@@ -42,6 +42,7 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
   const activeQty = getQty(activeProduct.id);
   const fav = isFavorite(product.id);
   const discount = discountPercent(product.pricePaise, product.mrpPaise);
+  const activeDiscount = discountPercent(activeProduct.pricePaise, activeProduct.mrpPaise);
   const imageUrl = (activeProduct as Product & { imageUrl?: string | null }).imageUrl;
 
   function openDetail() {
@@ -138,9 +139,9 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={[styles.modalHero, { backgroundColor: activeProduct.tint }]}>
                 <View style={styles.modalHeroActions}>
-                  {discount > 0 && (
+                  {activeDiscount > 0 && (
                     <View style={styles.modalDiscount}>
-                      <Text style={styles.modalDiscountText}>{discount}% OFF</Text>
+                      <Text style={styles.modalDiscountText}>{activeDiscount}% OFF</Text>
                     </View>
                   )}
                   <Pressable
