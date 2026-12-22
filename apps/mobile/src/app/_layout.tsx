@@ -1,14 +1,13 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
+import { DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import Constants from "expo-constants";
 import * as SplashScreen from "expo-splash-screen";
 import * as Notifications from "expo-notifications";
 import { useEffect } from "react";
-import { useColorScheme } from "react-native";
 
-import AppTabs from "@/components/app-tabs";
 import AdminApp from "@/apps/AdminApp";
 import RiderApp from "@/apps/RiderApp";
 import MerchantApp from "@/apps/MerchantApp";
+import { WebBottomBar } from "@/components/WebBottomBar";
 import { OminoProvider } from "@/context/OminoContext";
 
 Notifications.setNotificationHandler({
@@ -22,8 +21,7 @@ Notifications.setNotificationHandler({
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+export default function RootLayout() {
   const variant = Constants.expoConfig?.extra?.ominoAppVariant ?? "client";
 
   useEffect(() => {
@@ -31,8 +29,19 @@ export default function TabLayout() {
   }, []);
 
   return (
-    <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
-      {variant === "admin" ? <AdminApp /> : variant === "rider" ? <RiderApp /> : variant === "merchant" ? <MerchantApp /> : <OminoProvider><AppTabs /></OminoProvider>}
+    <ThemeProvider value={DefaultTheme}>
+      {variant === "admin" ? (
+        <AdminApp />
+      ) : variant === "rider" ? (
+        <RiderApp />
+      ) : variant === "merchant" ? (
+        <MerchantApp />
+      ) : (
+        <OminoProvider>
+          <Slot />
+          <WebBottomBar />
+        </OminoProvider>
+      )}
     </ThemeProvider>
   );
 }

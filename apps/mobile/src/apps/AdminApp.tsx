@@ -714,11 +714,11 @@ export default function AdminApp() {
       <ScrollView contentContainerStyle={!token ? [styles.content, styles.authContent] : styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>OMINO <Text style={styles.accent}>ADMIN</Text></Text>
         <Text style={styles.sub}>ArcOrganization · Operations console</Text>
-        {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#b6f36b" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
+        {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#6554D9" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
           <View style={styles.panel}>
             <Text style={styles.heading}>Administrator sign in</Text>
-            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Admin email" placeholderTextColor="#8b95a5" style={styles.input} />
-            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#8b95a5" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
+            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Admin email" placeholderTextColor="#A1A1AA" style={styles.input} />
+            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#A1A1AA" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
             <Pressable disabled={busy || !email || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>Sign in securely</Text>}</Pressable>
           </View>
         ) : (
@@ -739,7 +739,7 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
               <Pressable onPress={() => openTab("refunds")} style={[styles.tab, activeTab === "refunds" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "refunds" && styles.tabTextActive]}>Refunds</Text></Pressable>
             </ScrollView>
-            {busy && <ActivityIndicator color="#b6f36b" />}
+            {busy && <ActivityIndicator color="#6554D9" />}
             {activeTab === "overview" ? (
               <>
                 {overview ? (
@@ -824,11 +824,11 @@ export default function AdminApp() {
                   <View style={styles.panel}>
                     <Text style={styles.orderTitle}>Create product</Text>
                     <Text style={styles.fieldLabel}>Product name</Text>
-                    <TextInput value={newProduct.name} onChangeText={v => setNewProduct(p => ({ ...p, name: v }))} placeholder="e.g. Farm Fresh Milk" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <TextInput value={newProduct.name} onChangeText={v => setNewProduct(p => ({ ...p, name: v }))} placeholder="e.g. Farm Fresh Milk" placeholderTextColor="#A1A1AA" style={styles.input} />
                     <Text style={styles.fieldLabel}>Brand</Text>
-                    <TextInput value={newProduct.brand} onChangeText={v => setNewProduct(p => ({ ...p, brand: v }))} placeholder="Brand name" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <TextInput value={newProduct.brand} onChangeText={v => setNewProduct(p => ({ ...p, brand: v }))} placeholder="Brand name" placeholderTextColor="#A1A1AA" style={styles.input} />
                     <Text style={styles.fieldLabel}>Description</Text>
-                    <TextInput value={newProduct.description} onChangeText={v => setNewProduct(p => ({ ...p, description: v }))} placeholder="Product description (optional)" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <TextInput value={newProduct.description} onChangeText={v => setNewProduct(p => ({ ...p, description: v }))} placeholder="Product description (optional)" placeholderTextColor="#A1A1AA" style={styles.input} />
                     <Text style={styles.fieldLabel}>Category</Text>
                     <View style={styles.filters}>
                       {categoryOptions.map(category => (
@@ -837,14 +837,14 @@ export default function AdminApp() {
                         </Pressable>
                       ))}
                     </View>
-                    {categoryOptions.length === 0 && <View style={styles.categoryCreate}><Text style={styles.muted}>No categories are available yet. Create one here to continue.</Text><TextInput value={newCategoryName} onChangeText={setNewCategoryName} placeholder="New category name" placeholderTextColor="#8b95a5" style={styles.input} /><Pressable disabled={creatingCategory || newCategoryName.trim().length < 2} onPress={createCategory} style={[styles.secondary, (creatingCategory || newCategoryName.trim().length < 2) && { opacity: 0.5 }]}><Text style={styles.secondaryText}>{creatingCategory ? "Creating category..." : "Create category"}</Text></Pressable></View>}
+                    {categoryOptions.length === 0 && <View style={styles.categoryCreate}><Text style={styles.muted}>No categories are available yet. Create one here to continue.</Text><TextInput value={newCategoryName} onChangeText={setNewCategoryName} placeholder="New category name" placeholderTextColor="#A1A1AA" style={styles.input} /><Pressable disabled={creatingCategory || newCategoryName.trim().length < 2} onPress={createCategory} style={[styles.secondary, (creatingCategory || newCategoryName.trim().length < 2) && { opacity: 0.5 }]}><Text style={styles.secondaryText}>{creatingCategory ? "Creating category..." : "Create category"}</Text></Pressable></View>}
                     <Text style={styles.fieldLabel}>Selling price (₹) and MRP (₹)</Text>
                     <View style={styles.productFields}>
-                      <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
-                      <TextInput value={newProduct.mrp} onChangeText={v => setNewProduct(p => ({ ...p, mrp: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="MRP" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
+                      <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#A1A1AA" style={[styles.input, { flex: 1 }]} />
+                      <TextInput value={newProduct.mrp} onChangeText={v => setNewProduct(p => ({ ...p, mrp: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="MRP" placeholderTextColor="#A1A1AA" style={[styles.input, { flex: 1 }]} />
                     </View>
                     <Text style={styles.fieldLabel}>Unit</Text>
-                    <TextInput value={newProduct.unit} onChangeText={v => setNewProduct(p => ({ ...p, unit: v }))} placeholder="1 pc / 500 g" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <TextInput value={newProduct.unit} onChangeText={v => setNewProduct(p => ({ ...p, unit: v }))} placeholder="1 pc / 500 g" placeholderTextColor="#A1A1AA" style={styles.input} />
                     <Text style={styles.fieldLabel}>Product photo (optional)</Text>
                     {productImage ? <Image source={{ uri: productImage.uri }} style={{ width: "100%", height: 190, borderRadius: 14 }} resizeMode="cover" /> : <View style={[styles.panel, { alignItems: "center" }]}><Text style={styles.muted}>No product photo selected</Text></View>}
                     <Pressable disabled={busy} onPress={async () => { const permission = await ImagePicker.requestMediaLibraryPermissionsAsync(); if (!permission.granted) { setError("Allow photo library access to upload a product image."); return; } const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.72, base64: true }); if (!result.canceled && result.assets[0]?.base64) setProductImage({ uri: result.assets[0].uri, base64: result.assets[0].base64, mimeType: result.assets[0].mimeType ?? "image/jpeg" }); }} style={styles.secondary}><Text style={styles.secondaryText}>{productImage ? "Change photo" : "Choose photo"}</Text></Pressable>
@@ -855,7 +855,7 @@ export default function AdminApp() {
                     <Pressable disabled={busy} onPress={createProduct} style={[styles.primary, busy && { opacity: 0.5 }]}><Text style={styles.primaryText}>{busy ? "Adding..." : "Add product to catalogue"}</Text></Pressable>
                   </View>
                 )}
-                <TextInput value={productSearch} onChangeText={setProductSearch} placeholder="Search products or brands" placeholderTextColor="#8b95a5" style={styles.input} />
+                <TextInput value={productSearch} onChangeText={setProductSearch} placeholder="Search products or brands" placeholderTextColor="#A1A1AA" style={styles.input} />
                 {(overview?.products ?? []).filter(product => `${product.name} ${product.brand}`.toLowerCase().includes(productSearch.trim().toLowerCase())).map(product => (
                   <View key={product.id} style={styles.productCard}>
                     <View style={styles.orderTop}>
@@ -890,11 +890,11 @@ export default function AdminApp() {
                 <Text style={styles.sectionHint}>Manage homepage banners shown to customers. Updates flow through the existing home feed. The current banner model supports emoji and colour, not uploaded images.</Text>
                 <View style={styles.panel}>
                   <Text style={styles.orderTitle}>{editingBannerId ? "Edit homepage banner" : "Create homepage banner"}</Text>
-                  <TextInput value={bannerTitle} onChangeText={setBannerTitle} placeholder="Banner title" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
-                  <TextInput value={bannerSubtitle} onChangeText={setBannerSubtitle} placeholder="Banner subtitle" placeholderTextColor="#8b95a5" style={styles.input} maxLength={100} />
+                  <TextInput value={bannerTitle} onChangeText={setBannerTitle} placeholder="Banner title" placeholderTextColor="#A1A1AA" style={styles.input} maxLength={60} />
+                  <TextInput value={bannerSubtitle} onChangeText={setBannerSubtitle} placeholder="Banner subtitle" placeholderTextColor="#A1A1AA" style={styles.input} maxLength={100} />
                   <View style={styles.productFields}>
-                    <TextInput value={bannerEmoji} onChangeText={setBannerEmoji} placeholder="Emoji" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} maxLength={8} />
-                    <TextInput value={bannerTint} onChangeText={setBannerTint} autoCapitalize="none" placeholder="#1f4d3a" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} maxLength={7} />
+                    <TextInput value={bannerEmoji} onChangeText={setBannerEmoji} placeholder="Emoji" placeholderTextColor="#A1A1AA" style={[styles.input, { flex: 1 }]} maxLength={8} />
+                    <TextInput value={bannerTint} onChangeText={setBannerTint} autoCapitalize="none" placeholder="#1f4d3a" placeholderTextColor="#A1A1AA" style={[styles.input, { flex: 1 }]} maxLength={7} />
                   </View>
                   <View style={[styles.bannerPreview, { backgroundColor: /^#[0-9a-fA-F]{6}$/.test(bannerTint) ? bannerTint : "#1f4d3a" }]}>
                     <Text style={styles.bannerEmoji}>{bannerEmoji || "🧺"}</Text>
@@ -926,9 +926,9 @@ export default function AdminApp() {
                 <Text style={styles.sectionHint}>Send an in-app announcement to every OMINO customer. Sending is immediate and cannot be undone.</Text>
                 <View style={styles.panel}>
                   <Text style={styles.orderTitle}>New customer announcement</Text>
-                  <TextInput value={announcementTitle} onChangeText={setAnnouncementTitle} placeholder="Announcement title" placeholderTextColor="#8b95a5" style={styles.input} maxLength={80} />
+                  <TextInput value={announcementTitle} onChangeText={setAnnouncementTitle} placeholder="Announcement title" placeholderTextColor="#A1A1AA" style={styles.input} maxLength={80} />
                   <Text style={styles.muted}>{announcementTitle.length}/80 characters</Text>
-                  <TextInput value={announcementBody} onChangeText={setAnnouncementBody} placeholder="Write your message to customers..." placeholderTextColor="#8b95a5" style={[styles.input, { minHeight: 120, textAlignVertical: "top" }]} multiline maxLength={240} />
+                  <TextInput value={announcementBody} onChangeText={setAnnouncementBody} placeholder="Write your message to customers..." placeholderTextColor="#A1A1AA" style={[styles.input, { minHeight: 120, textAlignVertical: "top" }]} multiline maxLength={240} />
                   <Text style={styles.muted}>{announcementBody.length}/240 characters</Text>
                   <View style={styles.bannerPreview}>
                     <Text style={styles.bannerEmoji}>📣</Text>
@@ -942,10 +942,10 @@ export default function AdminApp() {
                 <Text style={styles.sectionHint}>Manage delivery pincodes, local service hubs and customer-facing delivery estimates.</Text>
                 <View style={styles.panel}>
                   <Text style={styles.orderTitle}>Add service area</Text>
-                  <TextInput value={areaPincode} onChangeText={value => setAreaPincode(value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
-                  <TextInput value={areaCity} onChangeText={setAreaCity} placeholder="City" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
-                  <TextInput value={areaStoreName} onChangeText={setAreaStoreName} placeholder="Dark store / hub name" placeholderTextColor="#8b95a5" style={styles.input} maxLength={80} />
-                  <TextInput value={areaEta} onChangeText={value => setAreaEta(value.replace(/\D/g, "").slice(0, 2))} placeholder="ETA in minutes (5–60)" placeholderTextColor="#8b95a5" keyboardType="number-pad" style={styles.input} />
+                  <TextInput value={areaPincode} onChangeText={value => setAreaPincode(value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#A1A1AA" keyboardType="number-pad" maxLength={6} style={styles.input} />
+                  <TextInput value={areaCity} onChangeText={setAreaCity} placeholder="City" placeholderTextColor="#A1A1AA" style={styles.input} maxLength={60} />
+                  <TextInput value={areaStoreName} onChangeText={setAreaStoreName} placeholder="Dark store / hub name" placeholderTextColor="#A1A1AA" style={styles.input} maxLength={80} />
+                  <TextInput value={areaEta} onChangeText={value => setAreaEta(value.replace(/\D/g, "").slice(0, 2))} placeholder="ETA in minutes (5–60)" placeholderTextColor="#A1A1AA" keyboardType="number-pad" style={styles.input} />
                   <Pressable disabled={busy || areaPincode.length !== 6 || areaCity.trim().length < 2 || areaStoreName.trim().length < 2} onPress={createServiceArea} style={styles.primary}><Text style={styles.primaryText}>Save service area</Text></Pressable>
                 </View>
                 <Text style={styles.heading}>Configured areas · {overview?.serviceAreas?.length ?? 0}</Text>
@@ -961,17 +961,17 @@ export default function AdminApp() {
                 <Text style={styles.sectionHint}>Create promotional codes and pause or remove offers without changing the customer app.</Text>
                 <View style={styles.panel}>
                   <Text style={styles.orderTitle}>Create coupon</Text>
-                  <TextInput value={couponCode} onChangeText={value => setCouponCode(value.toUpperCase().replace(/\s/g, "").slice(0, 24))} placeholder="Coupon code (e.g. SAVE40)" placeholderTextColor="#8b95a5" autoCapitalize="characters" style={styles.input} maxLength={24} />
-                  <TextInput value={couponLabel} onChangeText={setCouponLabel} placeholder="Offer label" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
-                  <TextInput value={couponDescription} onChangeText={setCouponDescription} placeholder="Short offer description" placeholderTextColor="#8b95a5" style={styles.input} maxLength={140} />
+                  <TextInput value={couponCode} onChangeText={value => setCouponCode(value.toUpperCase().replace(/\s/g, "").slice(0, 24))} placeholder="Coupon code (e.g. SAVE40)" placeholderTextColor="#A1A1AA" autoCapitalize="characters" style={styles.input} maxLength={24} />
+                  <TextInput value={couponLabel} onChangeText={setCouponLabel} placeholder="Offer label" placeholderTextColor="#A1A1AA" style={styles.input} maxLength={60} />
+                  <TextInput value={couponDescription} onChangeText={setCouponDescription} placeholder="Short offer description" placeholderTextColor="#A1A1AA" style={styles.input} maxLength={140} />
                   <Text style={styles.fieldLabel}>Discount type</Text>
                   <View style={styles.actionRow}>
                     {(["flat", "percent", "free_delivery"] as const).map(type => <Pressable key={type} onPress={() => setCouponType(type)} style={[styles.filter, couponType === type && styles.filterActive]}><Text style={[styles.filterText, couponType === type && styles.filterTextActive]}>{type === "flat" ? "Flat ₹" : type === "percent" ? "% off" : "Free delivery"}</Text></Pressable>)}
                   </View>
-                  {couponType !== "free_delivery" && <TextInput value={couponValue} onChangeText={setCouponValue} placeholder={couponType === "percent" ? "Percentage (1–100)" : "Discount amount (₹)"} placeholderTextColor="#8b95a5" keyboardType="decimal-pad" style={styles.input} />}
+                  {couponType !== "free_delivery" && <TextInput value={couponValue} onChangeText={setCouponValue} placeholder={couponType === "percent" ? "Percentage (1–100)" : "Discount amount (₹)"} placeholderTextColor="#A1A1AA" keyboardType="decimal-pad" style={styles.input} />}
                   <View style={styles.productFields}>
-                    <TextInput value={couponMinOrder} onChangeText={setCouponMinOrder} placeholder="Minimum order (₹)" placeholderTextColor="#8b95a5" keyboardType="decimal-pad" style={[styles.input, { flex: 1 }]} />
-                    <TextInput value={couponMaxDiscount} onChangeText={setCouponMaxDiscount} placeholder="Max discount (₹)" placeholderTextColor="#8b95a5" keyboardType="decimal-pad" style={[styles.input, { flex: 1 }]} />
+                    <TextInput value={couponMinOrder} onChangeText={setCouponMinOrder} placeholder="Minimum order (₹)" placeholderTextColor="#A1A1AA" keyboardType="decimal-pad" style={[styles.input, { flex: 1 }]} />
+                    <TextInput value={couponMaxDiscount} onChangeText={setCouponMaxDiscount} placeholder="Max discount (₹)" placeholderTextColor="#A1A1AA" keyboardType="decimal-pad" style={[styles.input, { flex: 1 }]} />
                   </View>
                   <Pressable disabled={busy || couponCode.trim().length < 3 || couponLabel.trim().length < 2 || couponDescription.trim().length < 2} onPress={createCoupon} style={styles.primary}><Text style={styles.primaryText}>Create coupon</Text></Pressable>
                 </View>
@@ -989,17 +989,17 @@ export default function AdminApp() {
                 <Text style={styles.sectionHint}>Create rider profiles and manage delivery access. Riders can only be assigned to orders in their registered pincode.</Text>
                 <View style={styles.panel}>
                   <Text style={styles.orderTitle}>Add delivery rider</Text>
-                  <TextInput value={riderName} onChangeText={setRiderName} placeholder="Full name" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <TextInput value={riderPhone} onChangeText={setRiderPhone} placeholder="Phone number" placeholderTextColor="#8b95a5" keyboardType="phone-pad" style={styles.input} />
-                  <TextInput value={riderEmail} onChangeText={setRiderEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Rider email" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <TextInput value={riderPassword} onChangeText={setRiderPassword} placeholder="Initial password (10+ characters)" placeholderTextColor="#8b95a5" secureTextEntry style={styles.input} />
-                  <TextInput value={riderVehicle} onChangeText={setRiderVehicle} placeholder="Vehicle (e.g. Scooter)" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <TextInput value={riderPincode} onChangeText={value => setRiderPincode(value.replace(/\D/g, "").slice(0, 6))} placeholder="Service pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
+                  <TextInput value={riderName} onChangeText={setRiderName} placeholder="Full name" placeholderTextColor="#A1A1AA" style={styles.input} />
+                  <TextInput value={riderPhone} onChangeText={setRiderPhone} placeholder="Phone number" placeholderTextColor="#A1A1AA" keyboardType="phone-pad" style={styles.input} />
+                  <TextInput value={riderEmail} onChangeText={setRiderEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Rider email" placeholderTextColor="#A1A1AA" style={styles.input} />
+                  <TextInput value={riderPassword} onChangeText={setRiderPassword} placeholder="Initial password (10+ characters)" placeholderTextColor="#A1A1AA" secureTextEntry style={styles.input} />
+                  <TextInput value={riderVehicle} onChangeText={setRiderVehicle} placeholder="Vehicle (e.g. Scooter)" placeholderTextColor="#A1A1AA" style={styles.input} />
+                  <TextInput value={riderPincode} onChangeText={value => setRiderPincode(value.replace(/\D/g, "").slice(0, 6))} placeholder="Service pincode" placeholderTextColor="#A1A1AA" keyboardType="number-pad" maxLength={6} style={styles.input} />
                   <Pressable disabled={busy || riderName.trim().length < 2 || riderPhone.trim().length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(riderEmail.trim()) || riderPassword.length < 10 || riderVehicle.trim().length < 2 || !/^\d{6}$/.test(riderPincode)} onPress={createRider} style={styles.primary}>
                     <Text style={styles.primaryText}>Add rider</Text>
                   </Pressable>
                 </View>
-                <TextInput value={riderSearch} onChangeText={setRiderSearch} placeholder="Search riders, phone or pincode" placeholderTextColor="#8b95a5" style={styles.input} />
+                <TextInput value={riderSearch} onChangeText={setRiderSearch} placeholder="Search riders, phone or pincode" placeholderTextColor="#A1A1AA" style={styles.input} />
                 <View style={styles.grid}>
                   <Metric label="Total riders" value={String(riders.length)} />
                   <Metric label="Active riders" value={String(riders.filter(r => r.isActive).length)} />
@@ -1037,20 +1037,67 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#0c1118" }, content: { flexGrow: 1, padding: 22, paddingBottom: 48, gap: 16 }, authContent: { justifyContent: "center", alignItems: "center", paddingHorizontal: 24 },
-  brand: { color: "#f5f7fa", fontSize: 30, fontWeight: "900", letterSpacing: 1, textAlign: "center" }, accent: { color: "#b6f36b" },
-  sub: { color: "#9aa5b4", marginTop: -12, textAlign: "center" }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24, width: "100%", maxWidth: 440 },
-  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800", textAlign: "center" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff", width: "100%" }, passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1 }, visibilityButton: { borderWidth: 1, borderColor: "#465365", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13 }, visibilityText: { color: "#b6f36b", fontWeight: "900" }, categoryCreate: { gap: 8, padding: 12, borderRadius: 12, backgroundColor: "#101923", borderWidth: 1, borderColor: "#303b4b" },
-  primary: { backgroundColor: "#b6f36b", borderRadius: 12, padding: 15, alignItems: "center" }, primaryText: { color: "#111820", fontWeight: "900" },
-  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, link: { color: "#b6f36b", fontWeight: "800" },
-  tabs: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#171f2b", padding: 5, borderRadius: 13 }, tab: { minWidth: 88, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 9, alignItems: "center", justifyContent: "center" }, tabActive: { backgroundColor: "#b6f36b" }, tabText: { color: "#9aa5b4", fontWeight: "800" }, tabTextActive: { color: "#111820" },
-  sectionHint: { color: "#9aa5b4", fontSize: 12 }, filters: { gap: 8, paddingVertical: 2 }, filter: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20, backgroundColor: "#171f2b", borderWidth: 1, borderColor: "#303b4b" }, filterActive: { backgroundColor: "#263b2a", borderColor: "#b6f36b" }, filterText: { color: "#9aa5b4", fontSize: 11, fontWeight: "700", textTransform: "capitalize" }, filterTextActive: { color: "#b6f36b" },
-  orderCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#283443" },
-  productCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 12, borderWidth: 1, borderColor: "#283443" }, bannerPreview: { borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }, bannerEmoji: { fontSize: 30 }, bannerTitle: { color: "#fff", fontWeight: "900", fontSize: 16 }, bannerSubtitle: { color: "#f0f4f0", fontSize: 12, marginTop: 4 }, productFields: { flexDirection: "row", gap: 10 }, fieldLabel: { color: "#9aa5b4", fontSize: 11, marginBottom: 6 }, smallInput: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 9, padding: 10, color: "#fff" }, stockBadge: { overflow: "hidden", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 8, fontSize: 11, fontWeight: "800" }, stockEmpty: { color: "#ff9da5", backgroundColor: "#381d25" }, stockLow: { color: "#f6ce75", backgroundColor: "#3a3020" }, stockGood: { color: "#b6f36b", backgroundColor: "#263b2a" }, movementRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, backgroundColor: "#171f2b", borderRadius: 11 }, orderTop: { flexDirection: "row", alignItems: "center", gap: 8 }, itemSummary: { color: "#d2d9e1", fontSize: 12, lineHeight: 18 }, statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#303b4b", paddingTop: 9 }, statusLabel: { color: "#b6f36b", fontWeight: "900", textTransform: "capitalize" }, actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" }, action: { backgroundColor: "#b6f36b", borderRadius: 9, paddingVertical: 12, paddingHorizontal: 14, minHeight: 44, justifyContent: "center", alignItems: "center" }, actionText: { color: "#111820", fontSize: 12, fontWeight: "900" }, cancelAction: { borderColor: "#85434a", borderWidth: 1, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, cancelText: { color: "#ff9da5", fontSize: 12, fontWeight: "800" },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 }, metric: { width: "48%", flexGrow: 1, backgroundColor: "#171f2b", borderRadius: 14, padding: 15, gap: 8 },
-  metricValue: { color: "#fff", fontSize: 21, fontWeight: "900" }, muted: { color: "#9aa5b4", fontSize: 12 },
-  order: { backgroundColor: "#171f2b", borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 10 },
-  orderTitle: { color: "#fff", fontWeight: "800" }, amount: { color: "#b6f36b", fontWeight: "900" },
-  secondary: { borderWidth: 1, borderColor: "#465365", padding: 14, borderRadius: 12, alignItems: "center" }, secondaryText: { color: "#fff", fontWeight: "800" },
-  error: { color: "#ff8c8c", backgroundColor: "#381d25", padding: 12, borderRadius: 10 }, footer: { color: "#657184", textAlign: "center", marginTop: 22, fontSize: 11 },
+  safe: { flex: 1, backgroundColor: "#F7F6FC" },
+  content: { flexGrow: 1, padding: 16, paddingBottom: 48, gap: 14 },
+  authContent: { justifyContent: "center", alignItems: "center", paddingHorizontal: 20 },
+  brand: { color: "#6554D9", fontSize: 26, fontWeight: "900", letterSpacing: 0.5, textAlign: "center" },
+  accent: { color: "#5141C5" },
+  sub: { color: "#706D83", fontSize: 12, marginTop: -8, textAlign: "center" },
+  panel: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", borderRadius: 16, padding: 18, gap: 12, marginTop: 16, width: "100%", maxWidth: 440 },
+  heading: { color: "#14181F", fontSize: 18, fontWeight: "800", textAlign: "center" },
+  input: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 12, padding: 12, color: "#14181F", width: "100%" },
+  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  passwordInput: { flex: 1 },
+  visibilityButton: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12 },
+  visibilityText: { color: "#6554D9", fontWeight: "900" },
+  categoryCreate: { gap: 8, padding: 12, borderRadius: 12, backgroundColor: "#F7F6FC", borderWidth: 1, borderColor: "#E8E5F2" },
+  primary: { backgroundColor: "#6554D9", borderRadius: 12, padding: 13, alignItems: "center" },
+  primaryText: { color: "#FFFFFF", fontWeight: "900" },
+  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  link: { color: "#6554D9", fontWeight: "800" },
+  tabs: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", padding: 5, borderRadius: 13 },
+  tab: { minWidth: 84, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  tabActive: { backgroundColor: "#EFEDFF" },
+  tabText: { color: "#706D83", fontWeight: "800" },
+  tabTextActive: { color: "#6554D9" },
+  sectionHint: { color: "#706D83", fontSize: 12 },
+  filters: { gap: 8, paddingVertical: 2 },
+  filter: { paddingVertical: 7, paddingHorizontal: 12, borderRadius: 20, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E4E4E7" },
+  filterActive: { backgroundColor: "#EFEDFF", borderColor: "#6554D9" },
+  filterText: { color: "#52525B", fontSize: 11, fontWeight: "700", textTransform: "capitalize" },
+  filterTextActive: { color: "#6554D9" },
+  orderCard: { backgroundColor: "#FFFFFF", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#E8E5F2" },
+  productCard: { backgroundColor: "#FFFFFF", borderRadius: 14, padding: 14, gap: 12, borderWidth: 1, borderColor: "#E8E5F2" },
+  bannerPreview: { borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 },
+  bannerEmoji: { fontSize: 30 },
+  bannerTitle: { color: "#ffffff", fontWeight: "900", fontSize: 16 },
+  bannerSubtitle: { color: "rgba(255,255,255,0.9)", fontSize: 12, marginTop: 4 },
+  productFields: { flexDirection: "row", gap: 10 },
+  fieldLabel: { color: "#706D83", fontSize: 11, marginBottom: 6 },
+  smallInput: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 9, padding: 10, color: "#14181F" },
+  stockBadge: { overflow: "hidden", paddingVertical: 4, paddingHorizontal: 8, borderRadius: 8, fontSize: 11, fontWeight: "800" },
+  stockEmpty: { color: "#B42318", backgroundColor: "#FEECEB" },
+  stockLow: { color: "#92400E", backgroundColor: "#FEF3C7" },
+  stockGood: { color: "#1F4D3A", backgroundColor: "#DDF7E8" },
+  movementRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", borderRadius: 11 },
+  orderTop: { flexDirection: "row", alignItems: "center", gap: 8 },
+  itemSummary: { color: "#52525B", fontSize: 12, lineHeight: 18 },
+  statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#F4F4F5", paddingTop: 9 },
+  statusLabel: { color: "#6554D9", fontWeight: "900", textTransform: "capitalize" },
+  actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  action: { backgroundColor: "#6554D9", borderRadius: 9, paddingVertical: 11, paddingHorizontal: 14, minHeight: 44, justifyContent: "center", alignItems: "center" },
+  actionText: { color: "#FFFFFF", fontSize: 12, fontWeight: "900" },
+  cancelAction: { borderColor: "#FECACA", backgroundColor: "#FEF2F2", borderWidth: 1, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 },
+  cancelText: { color: "#DC2626", fontSize: 12, fontWeight: "800" },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  metric: { width: "48%", flexGrow: 1, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", borderRadius: 14, padding: 15, gap: 8 },
+  metricValue: { color: "#14181F", fontSize: 21, fontWeight: "900" },
+  muted: { color: "#706D83", fontSize: 12 },
+  order: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 10 },
+  orderTitle: { color: "#14181F", fontWeight: "800" },
+  amount: { color: "#6554D9", fontWeight: "900" },
+  secondary: { borderWidth: 1, borderColor: "#D4D4D8", backgroundColor: "#FFFFFF", padding: 13, borderRadius: 12, alignItems: "center" },
+  secondaryText: { color: "#14181F", fontWeight: "800" },
+  error: { color: "#B42318", backgroundColor: "#FEECEB", padding: 12, borderRadius: 10 },
+  footer: { color: "#706D83", textAlign: "center", marginTop: 22, fontSize: 11 },
 });

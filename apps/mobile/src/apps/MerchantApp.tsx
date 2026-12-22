@@ -133,7 +133,7 @@ export default function MerchantApp() {
   const completed = useMemo(() => orders.filter(o => o.status === "completed"), [orders]);
   const visible = filter === "pending" ? pending : completed;
 
-  if (!authReady) return <SafeAreaView style={styles.center}><ActivityIndicator size="large" color="#B7F36B" /><Text style={styles.muted}>Preparing your merchant account…</Text></SafeAreaView>;
+  if (!authReady) return <SafeAreaView style={styles.center}><ActivityIndicator size="large" color="#6554D9" /><Text style={styles.muted}>Preparing your merchant account…</Text></SafeAreaView>;
 
   if (!token) return (
     <SafeAreaView style={styles.safe}>
@@ -144,14 +144,14 @@ export default function MerchantApp() {
         <Text style={styles.muted}>Manage your store orders and get every order ready on time.</Text>
         <View style={styles.panel}>
           <Text style={styles.label}>EMAIL ADDRESS</Text>
-          <TextInput value={email} onChangeText={setEmail} placeholder="store@example.com" placeholderTextColor="#758092" autoCapitalize="none" keyboardType="email-address" autoComplete="email" style={styles.input} />
+          <TextInput value={email} onChangeText={setEmail} placeholder="store@example.com" placeholderTextColor="#A1A1AA" autoCapitalize="none" keyboardType="email-address" autoComplete="email" style={styles.input} />
           <Text style={styles.label}>PASSWORD</Text>
           <View style={styles.passwordRow}>
-            <TextInput value={password} onChangeText={setPassword} placeholder="Enter your password" placeholderTextColor="#758092" secureTextEntry={!showPassword} autoComplete="current-password" style={[styles.input, { flex: 1 }]} />
+            <TextInput value={password} onChangeText={setPassword} placeholder="Enter your password" placeholderTextColor="#A1A1AA" secureTextEntry={!showPassword} autoComplete="current-password" style={[styles.input, { flex: 1 }]} />
             <Pressable onPress={() => setShowPassword(v => !v)} style={styles.showBtn}><Text style={styles.showText}>{showPassword ? "HIDE" : "SHOW"}</Text></Pressable>
           </View>
           <Pressable disabled={busy || !email.trim() || !password} onPress={signIn} style={[styles.primary, (busy || !email.trim() || !password) && styles.disabled]}>
-            {busy ? <ActivityIndicator color="#142015" /> : <Text style={styles.primaryText}>Sign in to store</Text>}
+            {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Sign in to store</Text>}
           </Pressable>
         </View>
         {!!error && <Text style={styles.error}>{error}</Text>}
@@ -175,7 +175,7 @@ export default function MerchantApp() {
         <View style={styles.filterRow}>
           {(["pending", "completed"] as const).map(value => <Pressable key={value} onPress={() => { setFilter(value); setExpandedId(null); }} style={[styles.filter, filter === value && styles.filterActive]}><Text style={[styles.filterText, filter === value && styles.filterTextActive]}>{value === "pending" ? "Pending" : "Completed"} ({value === "pending" ? pending.length : completed.length})</Text></Pressable>)}
         </View>
-        <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#B7F36B" />}>
+        <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#6554D9" />}>
           {visible.length === 0 ? <View style={styles.empty}><Text style={styles.emptyIcon}>{filter === "pending" ? "✓" : "📦"}</Text><Text style={styles.emptyTitle}>{filter === "pending" ? "All caught up!" : "No completed orders yet"}</Text><Text style={styles.muted}>{filter === "pending" ? "New orders will appear here automatically." : "Completed orders will show here."}</Text></View> :
             visible.map(order => {
               const expanded = expandedId === order.id;
@@ -193,7 +193,7 @@ export default function MerchantApp() {
                   <Text style={styles.detailText}>{order.customerPhone || "Phone unavailable"}</Text>
                   {order.address && <Text style={styles.detailText}>{[order.address.label, order.address.line1, order.address.line2, order.address.landmark, order.address.city, order.address.pincode].filter(Boolean).join(", ")}</Text>}
                   <Text style={styles.detailText}>Payment: {order.paymentMethod.toUpperCase()}</Text>
-                  {filter === "pending" && <Pressable disabled={completingId === order.id} onPress={() => completeOrder(order)} style={[styles.primary, completingId === order.id && styles.disabled]}>{completingId === order.id ? <ActivityIndicator color="#142015" /> : <Text style={styles.primaryText}>✓ Mark my items ready</Text>}</Pressable>}
+                  {filter === "pending" && <Pressable disabled={completingId === order.id} onPress={() => completeOrder(order)} style={[styles.primary, completingId === order.id && styles.disabled]}>{completingId === order.id ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>✓ Mark my items ready</Text>}</Pressable>}
                   {filter === "completed" && <Text style={styles.completedNote}>✓ Your portion was marked ready{order.completedAt ? ` on ${new Date(order.completedAt).toLocaleString()}` : ""}.</Text>}
                 </View>}
               </View>;
@@ -217,18 +217,72 @@ export default function MerchantApp() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#0B1118" }, center: { flex: 1, backgroundColor: "#0B1118", alignItems: "center", justifyContent: "center", gap: 12 },
-  loginWrap: { flexGrow: 1, justifyContent: "center", padding: 24, gap: 12 }, logo: { width: 58, height: 58, borderRadius: 18, backgroundColor: "#B7F36B", alignItems: "center", justifyContent: "center", marginBottom: 10 }, logoMark: { color: "#101820", fontSize: 34, fontWeight: "900" },
-  eyebrow: { color: "#B7F36B", fontSize: 11, fontWeight: "900", letterSpacing: 2 }, loginTitle: { color: "#F5F7FA", fontSize: 30, fontWeight: "900" }, muted: { color: "#9AA5B4", fontSize: 13, lineHeight: 19 }, panel: { backgroundColor: "#171F2B", borderRadius: 18, padding: 18, gap: 12, marginTop: 10 },
-  label: { color: "#AAB5C4", fontSize: 10, fontWeight: "900", letterSpacing: 1.2 }, input: { backgroundColor: "#0B1118", borderColor: "#344152", borderWidth: 1, borderRadius: 12, padding: 14, color: "#F5F7FA", fontSize: 15 }, passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, showBtn: { padding: 12 }, showText: { color: "#B7F36B", fontWeight: "900", fontSize: 11 },
-  primary: { backgroundColor: "#B7F36B", borderRadius: 12, padding: 15, alignItems: "center", justifyContent: "center", marginTop: 8, minHeight: 48 }, primaryText: { color: "#142015", fontWeight: "900", fontSize: 14 }, disabled: { opacity: 0.45 },
-  footer: { color: "#647184", textAlign: "center", fontSize: 11, marginTop: 22 }, error: { color: "#FF9A9A", backgroundColor: "#3B2028", padding: 12, borderRadius: 10, overflow: "hidden", margin: 16 },
-  header: { paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, headerTitle: { color: "#F5F7FA", fontSize: 26, fontWeight: "900", marginTop: 4 }, avatar: { width: 44, height: 44, borderRadius: 15, backgroundColor: "#24331F", alignItems: "center", justifyContent: "center" }, avatarText: { color: "#B7F36B", fontSize: 18, fontWeight: "900" },
-  summaryRow: { flexDirection: "row", gap: 9, paddingHorizontal: 16, paddingVertical: 8 }, summaryCard: { flex: 1, backgroundColor: "#171F2B", borderRadius: 14, padding: 13 }, summaryNumber: { color: "#F5F7FA", fontSize: 23, fontWeight: "900" }, summaryLabel: { color: "#9AA5B4", fontSize: 9, fontWeight: "900", letterSpacing: 1, marginTop: 3 },
-  filterRow: { flexDirection: "row", marginHorizontal: 16, marginVertical: 10, backgroundColor: "#171F2B", padding: 4, borderRadius: 13 }, filter: { flex: 1, padding: 12, alignItems: "center", borderRadius: 10 }, filterActive: { backgroundColor: "#B7F36B" }, filterText: { color: "#B7C1CE", fontWeight: "800", fontSize: 12 }, filterTextActive: { color: "#142015" },
-  list: { padding: 16, paddingTop: 4, paddingBottom: 28, gap: 12 }, empty: { alignItems: "center", backgroundColor: "#171F2B", padding: 28, borderRadius: 16, gap: 8, marginTop: 18 }, emptyIcon: { color: "#B7F36B", fontSize: 30 }, emptyTitle: { color: "#F5F7FA", fontSize: 18, fontWeight: "900" },
-  orderCard: { backgroundColor: "#171F2B", borderRadius: 16, overflow: "hidden" }, orderTop: { padding: 16, flexDirection: "row", alignItems: "center", gap: 10 }, orderId: { color: "#B7F36B", fontSize: 10, fontWeight: "900", letterSpacing: 1 }, customer: { color: "#F5F7FA", fontSize: 16, fontWeight: "800", marginTop: 5 }, mutedSmall: { color: "#91A0B1", fontSize: 11, marginTop: 4 }, orderRight: { alignItems: "flex-end", gap: 4 }, status: { fontSize: 9, fontWeight: "900", paddingHorizontal: 8, paddingVertical: 5, borderRadius: 7, overflow: "hidden" }, statusPending: { color: "#F6CB75", backgroundColor: "#3A3020" }, statusDone: { color: "#B7F36B", backgroundColor: "#263820" }, orderAmount: { color: "#F5F7FA", fontSize: 16, fontWeight: "900" },
-  details: { borderTopWidth: 1, borderTopColor: "#303B49", padding: 16, gap: 10 }, sectionLabel: { color: "#B7F36B", fontSize: 10, fontWeight: "900", letterSpacing: 1 }, itemRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 }, itemEmoji: { fontSize: 20, width: 28 }, itemName: { color: "#F5F7FA", fontWeight: "800", fontSize: 13 }, itemPrice: { color: "#F5F7FA", fontWeight: "800" }, line: { height: 1, backgroundColor: "#303B49", marginVertical: 4 }, detailText: { color: "#D7DFE8", fontSize: 13, lineHeight: 20 }, completedNote: { color: "#B7F36B", fontSize: 12, fontWeight: "700", marginTop: 8 },
-  updated: { color: "#657487", textAlign: "center", fontSize: 10, marginTop: 8 }, accountContent: { padding: 18, gap: 14 }, profileCard: { backgroundColor: "#171F2B", borderRadius: 18, padding: 24, alignItems: "center", gap: 8 }, profileAvatar: { width: 64, height: 64, borderRadius: 22, backgroundColor: "#B7F36B", alignItems: "center", justifyContent: "center" }, profileAvatarText: { color: "#142015", fontSize: 26, fontWeight: "900" }, profileName: { color: "#F5F7FA", fontSize: 20, fontWeight: "900" }, logout: { borderColor: "#75414A", borderWidth: 1, borderRadius: 12, padding: 15, alignItems: "center", marginTop: 8 }, logoutText: { color: "#FF9A9A", fontWeight: "900" },
-  bottomNav: { flexDirection: "row", borderTopWidth: 1, borderTopColor: "#273240", paddingTop: 10, paddingBottom: 8, backgroundColor: "#111923" }, navItem: { flex: 1, alignItems: "center", gap: 3, padding: 5 }, navIcon: { color: "#718094", fontSize: 17 }, navText: { color: "#718094", fontSize: 10, fontWeight: "800" }, navSelected: { color: "#B7F36B" },
+  safe: { flex: 1, backgroundColor: "#F7F6FC" },
+  center: { flex: 1, backgroundColor: "#F7F6FC", alignItems: "center", justifyContent: "center", gap: 12 },
+  loginWrap: { flexGrow: 1, justifyContent: "center", padding: 22, gap: 12 },
+  logo: { width: 52, height: 52, borderRadius: 16, backgroundColor: "#6554D9", alignItems: "center", justifyContent: "center", marginBottom: 8 },
+  logoMark: { color: "#FFFFFF", fontSize: 30, fontWeight: "900" },
+  eyebrow: { color: "#6554D9", fontSize: 11, fontWeight: "900", letterSpacing: 1.5 },
+  loginTitle: { color: "#14181F", fontSize: 26, fontWeight: "900" },
+  muted: { color: "#706D83", fontSize: 13, lineHeight: 19 },
+  panel: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 18, gap: 12, marginTop: 8, borderWidth: 1, borderColor: "#E8E5F2" },
+  label: { color: "#706D83", fontSize: 10, fontWeight: "900", letterSpacing: 1.2 },
+  input: { backgroundColor: "#FFFFFF", borderColor: "#D4D4D8", borderWidth: 1, borderRadius: 12, padding: 14, color: "#14181F", fontSize: 15 },
+  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  showBtn: { padding: 12 },
+  showText: { color: "#6554D9", fontWeight: "900", fontSize: 11 },
+  primary: { backgroundColor: "#6554D9", borderRadius: 12, padding: 15, alignItems: "center", justifyContent: "center", marginTop: 6, minHeight: 48 },
+  primaryText: { color: "#FFFFFF", fontWeight: "900", fontSize: 14 },
+  disabled: { opacity: 0.45 },
+  footer: { color: "#706D83", textAlign: "center", fontSize: 11, marginTop: 22 },
+  error: { color: "#B42318", backgroundColor: "#FEECEB", padding: 12, borderRadius: 10, overflow: "hidden", margin: 16 },
+  header: { backgroundColor: "#FFFFFF", borderBottomWidth: 1, borderBottomColor: "#E8E5F2", paddingHorizontal: 18, paddingVertical: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  headerTitle: { color: "#14181F", fontSize: 24, fontWeight: "900", marginTop: 4 },
+  avatar: { width: 42, height: 42, borderRadius: 14, backgroundColor: "#EFEDFF", alignItems: "center", justifyContent: "center" },
+  avatarText: { color: "#6554D9", fontSize: 17, fontWeight: "900" },
+  summaryRow: { flexDirection: "row", gap: 9, paddingHorizontal: 16, paddingVertical: 12 },
+  summaryCard: { flex: 1, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", borderRadius: 14, padding: 13 },
+  summaryNumber: { color: "#14181F", fontSize: 22, fontWeight: "900" },
+  summaryLabel: { color: "#706D83", fontSize: 9, fontWeight: "900", letterSpacing: 1, marginTop: 3 },
+  filterRow: { flexDirection: "row", marginHorizontal: 16, marginVertical: 6, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", padding: 4, borderRadius: 13 },
+  filter: { flex: 1, padding: 11, alignItems: "center", borderRadius: 10 },
+  filterActive: { backgroundColor: "#EFEDFF" },
+  filterText: { color: "#706D83", fontWeight: "800", fontSize: 12 },
+  filterTextActive: { color: "#6554D9" },
+  list: { padding: 16, paddingTop: 6, paddingBottom: 28, gap: 12 },
+  empty: { alignItems: "center", backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", padding: 28, borderRadius: 16, gap: 8, marginTop: 12 },
+  emptyIcon: { color: "#6554D9", fontSize: 30 },
+  emptyTitle: { color: "#14181F", fontSize: 18, fontWeight: "900" },
+  orderCard: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", borderRadius: 16, overflow: "hidden" },
+  orderTop: { padding: 16, flexDirection: "row", alignItems: "center", gap: 10 },
+  orderId: { color: "#6554D9", fontSize: 10, fontWeight: "900", letterSpacing: 1 },
+  customer: { color: "#14181F", fontSize: 16, fontWeight: "800", marginTop: 5 },
+  mutedSmall: { color: "#706D83", fontSize: 11, marginTop: 4 },
+  orderRight: { alignItems: "flex-end", gap: 4 },
+  status: { fontSize: 9, fontWeight: "900", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, overflow: "hidden" },
+  statusPending: { color: "#92400E", backgroundColor: "#FEF3C7" },
+  statusDone: { color: "#5141C5", backgroundColor: "#EFEDFF" },
+  orderAmount: { color: "#14181F", fontSize: 16, fontWeight: "900" },
+  details: { borderTopWidth: 1, borderTopColor: "#F4F4F5", padding: 16, gap: 10 },
+  sectionLabel: { color: "#6554D9", fontSize: 10, fontWeight: "900", letterSpacing: 1 },
+  itemRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
+  itemEmoji: { fontSize: 20, width: 28 },
+  itemName: { color: "#14181F", fontWeight: "800", fontSize: 13 },
+  itemPrice: { color: "#14181F", fontWeight: "800" },
+  line: { height: 1, backgroundColor: "#F4F4F5", marginVertical: 4 },
+  detailText: { color: "#52525B", fontSize: 13, lineHeight: 20 },
+  completedNote: { color: "#6554D9", fontSize: 12, fontWeight: "700", marginTop: 8 },
+  updated: { color: "#706D83", textAlign: "center", fontSize: 10, marginTop: 8 },
+  accountContent: { padding: 18, gap: 14 },
+  profileCard: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", borderRadius: 18, padding: 24, alignItems: "center", gap: 8 },
+  profileAvatar: { width: 62, height: 62, borderRadius: 20, backgroundColor: "#EFEDFF", alignItems: "center", justifyContent: "center" },
+  profileAvatarText: { color: "#6554D9", fontSize: 25, fontWeight: "900" },
+  profileName: { color: "#14181F", fontSize: 20, fontWeight: "900" },
+  logout: { borderColor: "#FECACA", backgroundColor: "#FEF2F2", borderWidth: 1, borderRadius: 12, padding: 14, alignItems: "center", marginTop: 8 },
+  logoutText: { color: "#DC2626", fontWeight: "900" },
+  bottomNav: { flexDirection: "row", borderTopWidth: 1, borderTopColor: "#E4E4E7", paddingTop: 8, paddingBottom: 8, backgroundColor: "#FFFFFF" },
+  navItem: { flex: 1, alignItems: "center", gap: 3, padding: 5 },
+  navIcon: { color: "#706D83", fontSize: 17 },
+  navText: { color: "#706D83", fontSize: 10, fontWeight: "800" },
+  navSelected: { color: "#6554D9" },
 });

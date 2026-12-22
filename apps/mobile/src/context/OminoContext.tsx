@@ -31,6 +31,7 @@ type OminoContextValue = {
   serviceability: Serviceability | null;
   loading: boolean;
   error: string | null;
+  retryInit: () => Promise<void>;
   favorites: string[];
   toggleFavorite: (productId: string) => void;
   isFavorite: (productId: string) => boolean;
@@ -254,46 +255,48 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     return res;
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    async function init() {
-      setLoading(true);
-      setError(null);
-      try {
-        await mobileStorage.initialize();
-        const savedPin = mobileStorage.getPincode();
-        if (active) {
-          setPincode(savedPin);
-          setFavorites(mobileStorage.getFavorites());
-        }
-        const [homeRes, cartRes, svcRes] = await Promise.all([
-          api.home(savedPin),
-          api.getCart(),
-          api.serviceability(savedPin).catch(() => null),
-        ]);
-        if (!active) return;
-        setHome(homeRes);
-        syncCart(cartRes.cart);
-        if (svcRes) setServiceability(svcRes);
-        if (mobileStorage.getToken()) {
-          await loadAuthedData();
-        }
-      } catch (err) {
-        if (!active) return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to connect to OMINO API",
-        );
-      } finally {
-        if (active) setLoading(false);
+  const initVersion = React.useRef(0);
+  const retryInit = useCallback(async () => {
+    const version = ++initVersion.current;
+    setLoading(true);
+    setError(null);
+    try {
+      await mobileStorage.initialize();
+      const savedPin = mobileStorage.getPincode();
+      if (version === initVersion.current) {
+        setPincode(savedPin);
+        setFavorites(mobileStorage.getFavorites());
       }
+      const [homeRes, cartRes, svcRes] = await Promise.all([
+        api.home(savedPin),
+        api.getCart(),
+        api.serviceability(savedPin).catch(() => null),
+      ]);
+      if (version !== initVersion.current) return;
+      setHome(homeRes);
+      syncCart(cartRes.cart);
+      if (svcRes) setServiceability(svcRes);
+      if (mobileStorage.getToken()) {
+        await loadAuthedData();
+      }
+    } catch (err) {
+      if (version !== initVersion.current) return;
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to connect to OMINO API",
+      );
+    } finally {
+      if (version === initVersion.current) setLoading(false);
     }
-    init();
-    return () => {
-      active = false;
-    };
   }, [loadAuthedData, syncCart]);
+
+  useEffect(() => {
+    void retryInit();
+    return () => {
+      initVersion.current += 1;
+    };
+  }, [retryInit]);
 
   const setItemQty = useCallback(
     async (productId: string, quantity: number) => {
@@ -574,6 +577,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
         serviceability,
         loading,
         error,
+        retryInit,
         favorites,
         toggleFavorite,
         isFavorite,

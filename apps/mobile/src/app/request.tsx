@@ -267,17 +267,17 @@ export default function RequestScreen() {
           <>
             <View style={styles.card}>
               <Text style={styles.cardTitle}>What do you need?</Text>
-              <TextInput value={description} onChangeText={setDescription} placeholder="Describe the item, shop, pickup or delivery instructions…" placeholderTextColor="#8b95a5" style={[styles.input, styles.description]} multiline maxLength={500} textAlignVertical="top" />
+              <TextInput value={description} onChangeText={setDescription} placeholder="Describe the item, shop, pickup or delivery instructions…" placeholderTextColor="#706D83" style={[styles.input, styles.description]} multiline maxLength={500} textAlignVertical="top" />
               <Text style={styles.counter}>{description.length}/500</Text>
               <Text style={styles.fieldLabel}>Quick prompts</Text>
               <View style={styles.promptList}>{QUICK_PROMPTS.map(prompt => <Pressable key={prompt} onPress={() => setDescription(prompt)} style={styles.prompt}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</View>
               <Text style={styles.fieldLabel}>Delivery details</Text>
-              <TextInput value={pin} onChangeText={value => setPin(value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
-              <TextInput value={addressLine} onChangeText={setAddressLine} placeholder="Full delivery / pickup address (optional)" placeholderTextColor="#8b95a5" style={styles.input} maxLength={200} />
-              <TextInput value={contactPhone} onChangeText={setContactPhone} placeholder="Contact phone" placeholderTextColor="#8b95a5" keyboardType="phone-pad" style={styles.input} maxLength={20} />
+              <TextInput value={pin} onChangeText={value => setPin(value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#706D83" keyboardType="number-pad" maxLength={6} style={styles.input} />
+              <TextInput value={addressLine} onChangeText={setAddressLine} placeholder="Full delivery / pickup address (optional)" placeholderTextColor="#706D83" style={styles.input} maxLength={200} />
+              <TextInput value={contactPhone} onChangeText={setContactPhone} placeholder="Contact phone" placeholderTextColor="#706D83" keyboardType="phone-pad" style={styles.input} maxLength={20} />
               <Pressable onPress={useCurrentLocation} disabled={locating} style={styles.locationButton}><Text style={styles.locationText}>{locating ? "Getting location…" : coordinates ? "✓ Current location attached · Update" : "📍 Attach current location"}</Text></Pressable>
               <Pressable onPress={submitRequest} disabled={submitting || description.trim().length < 3} style={[styles.primary, (submitting || description.trim().length < 3) && styles.disabled]}>
-                {submitting ? <ActivityIndicator color="#111820" /> : <Text style={styles.primaryText}>Send custom request</Text>}
+                {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Send custom request</Text>}
               </Pressable>
             </View>
             {!!success && <View style={styles.success}><Text style={styles.successText}>{success}</Text></View>}
@@ -310,7 +310,7 @@ export default function RequestScreen() {
                       ))}
                     </ScrollView>
                     <View style={styles.composer}>
-                      <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message your rider…" placeholderTextColor="#8b95a5" style={[styles.input, styles.chatInput]} multiline maxLength={2000} />
+                      <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message your rider…" placeholderTextColor="#706D83" style={[styles.input, styles.chatInput]} multiline maxLength={2000} />
                       <Pressable onPress={() => void sendChatPhoto()} disabled={chatMediaSending || recorderState.isRecording} style={[styles.mediaButton, (chatMediaSending || recorderState.isRecording) && styles.disabled]}><Text style={styles.mediaButtonText}>📷</Text></Pressable>
                       <Pressable onPress={() => void toggleChatRecording()} disabled={chatMediaSending} style={[styles.mediaButton, recorderState.isRecording && styles.recordingButton, chatMediaSending && styles.disabled]}><Text style={styles.mediaButtonText}>{recorderState.isRecording ? "■" : "🎙️"}</Text></Pressable>
                       <Pressable onPress={sendChatMessage} disabled={chatSending || chatMediaSending || !chatDraft.trim()} style={[styles.sendButton, (chatSending || chatMediaSending || !chatDraft.trim()) && styles.disabled]}><Text style={styles.primaryText}>{recorderState.isRecording ? "Recording…" : chatSending ? "…" : "Send"}</Text></Pressable>
@@ -328,29 +328,29 @@ export default function RequestScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F5F6F8" }, content: { flexGrow: 1, padding: 18, paddingBottom: 44, gap: 14 },
-  hero: { backgroundColor: "#14231B", borderRadius: 18, padding: 20, gap: 8 }, eyebrow: { color: "#B6F36B", fontSize: 10, fontWeight: "900", letterSpacing: 1.5 },
-  title: { color: "#FFFFFF", fontSize: 27, fontWeight: "900" }, heroText: { color: "#DCE8D8", fontSize: 13, lineHeight: 19 },
-  card: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 16, gap: 12, borderWidth: 1, borderColor: "#E6E9ED" },
-  cardTitle: { color: "#14181F", fontSize: 16, fontWeight: "900" }, muted: { color: "#68717D", fontSize: 12, lineHeight: 18 },
-  input: { backgroundColor: "#F8F9FA", borderWidth: 1, borderColor: "#DDE2E7", borderRadius: 11, padding: 12, color: "#14181F", fontSize: 13 },
+  safe: { flex: 1, backgroundColor: "#F7F6FC" }, content: { flexGrow: 1, padding: 16, paddingBottom: 150, gap: 14 },
+  hero: { backgroundColor: "#6554D9", borderRadius: 18, padding: 20, gap: 8 }, eyebrow: { color: "#6554D9", fontSize: 10, fontWeight: "900", letterSpacing: 1.5 },
+  title: { color: "#FFFFFF", fontSize: 27, fontWeight: "900" }, heroText: { color: "#D7D1FF", fontSize: 13, lineHeight: 19 },
+  card: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 16, gap: 12, borderWidth: 1, borderColor: "#E8E5F2" },
+  cardTitle: { color: "#14181F", fontSize: 16, fontWeight: "900" }, muted: { color: "#706D83", fontSize: 12, lineHeight: 18 },
+  input: { backgroundColor: "#F7F6FC", borderWidth: 1, borderColor: "#DDE2E7", borderRadius: 11, padding: 12, color: "#14181F", fontSize: 13 },
   description: { minHeight: 110, textAlignVertical: "top" }, counter: { color: "#7A8491", textAlign: "right", fontSize: 10, marginTop: -8 },
   fieldLabel: { color: "#525C6A", fontSize: 10, fontWeight: "900", textTransform: "uppercase", letterSpacing: 1 },
-  promptList: { gap: 7 }, prompt: { borderWidth: 1, borderColor: "#DCE8D8", backgroundColor: "#F4FAF0", borderRadius: 10, padding: 10 },
-  promptText: { color: "#31552B", fontSize: 12, fontWeight: "700" }, locationButton: { borderWidth: 1, borderColor: "#0C831F", borderRadius: 11, padding: 12, alignItems: "center" },
-  locationText: { color: "#0C831F", fontSize: 12, fontWeight: "900" }, primary: { backgroundColor: "#B6F36B", borderRadius: 11, padding: 14, alignItems: "center" },
-  primaryText: { color: "#111820", fontWeight: "900", fontSize: 13 }, disabled: { opacity: 0.5 },
-  success: { backgroundColor: "#E9F8E7", borderRadius: 12, padding: 12 }, successText: { color: "#256A27", fontSize: 12, fontWeight: "800" },
+  promptList: { gap: 7 }, prompt: { borderWidth: 1, borderColor: "#D7D1FF", backgroundColor: "#EFEDFF", borderRadius: 10, padding: 10 },
+  promptText: { color: "#5141C5", fontSize: 12, fontWeight: "700" }, locationButton: { borderWidth: 1, borderColor: "#6554D9", borderRadius: 11, padding: 12, alignItems: "center" },
+  locationText: { color: "#6554D9", fontSize: 12, fontWeight: "900" }, primary: { backgroundColor: "#6554D9", borderRadius: 11, padding: 14, alignItems: "center" },
+  primaryText: { color: "#FFFFFF", fontWeight: "900", fontSize: 13 }, disabled: { opacity: 0.5 },
+  success: { backgroundColor: "#EFEDFF", borderRadius: 12, padding: 12 }, successText: { color: "#5141C5", fontSize: 12, fontWeight: "800" },
   riderRow: { flexDirection: "row", alignItems: "center", borderTopWidth: 1, borderColor: "#EEF0F2", paddingTop: 10 }, riderName: { color: "#14181F", fontSize: 13, fontWeight: "900" },
-  eta: { color: "#0C831F", fontSize: 13, fontWeight: "900" }, listHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  refresh: { color: "#0C831F", fontSize: 12, fontWeight: "900" }, requestCard: { borderTopWidth: 1, borderColor: "#EEF0F2", paddingTop: 12, gap: 7 },
-  requestTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, status: { color: "#0C831F", fontSize: 10, fontWeight: "900" },
+  eta: { color: "#6554D9", fontSize: 13, fontWeight: "900" }, listHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  refresh: { color: "#6554D9", fontSize: 12, fontWeight: "900" }, requestCard: { borderTopWidth: 1, borderColor: "#EEF0F2", paddingTop: 12, gap: 7 },
+  requestTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, status: { color: "#6554D9", fontSize: 10, fontWeight: "900" },
   requestDescription: { color: "#14181F", fontSize: 13, lineHeight: 19, fontWeight: "700" }, chatToggle: { borderWidth: 1, borderColor: "#6554D9", borderRadius: 10, padding: 11, alignItems: "center" },
   chatToggleText: { color: "#5141C5", fontWeight: "900", fontSize: 12 }, chatPanel: { backgroundColor: "#F7F6FC", borderRadius: 12, padding: 10, gap: 10 },
   messages: { maxHeight: 230 }, messageBubble: { borderRadius: 10, padding: 9, marginBottom: 7, maxWidth: "92%" },
-  ownMessage: { backgroundColor: "#E4F5D9", alignSelf: "flex-end" }, otherMessage: { backgroundColor: "#FFFFFF", alignSelf: "flex-start" },
+  ownMessage: { backgroundColor: "#EFEDFF", alignSelf: "flex-end" }, otherMessage: { backgroundColor: "#FFFFFF", alignSelf: "flex-start" },
   messageSender: { color: "#6554D9", fontSize: 10, fontWeight: "900", marginBottom: 3 }, messageText: { color: "#14181F", fontSize: 13, lineHeight: 18 },
   messageTime: { color: "#7A8491", fontSize: 9, marginTop: 4, textAlign: "right" }, chatImage: { width: 220, height: 180, borderRadius: 9, marginBottom: 5 }, audioMessage: { backgroundColor: "#EFEDFF", borderRadius: 9, padding: 10, marginBottom: 5 }, audioMessageText: { color: "#5141C5", fontWeight: "900", fontSize: 12 }, mediaButton: { borderWidth: 1, borderColor: "#DDE2E7", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 11 }, recordingButton: { backgroundColor: "#FEE2E2", borderColor: "#DC2626" }, mediaButtonText: { fontSize: 17 }, composer: { flexDirection: "row", alignItems: "flex-end", gap: 7 },
-  chatInput: { flex: 1, minHeight: 42, maxHeight: 100, textAlignVertical: "top" }, sendButton: { backgroundColor: "#B6F36B", borderRadius: 10, paddingHorizontal: 15, paddingVertical: 13 },
+  chatInput: { flex: 1, minHeight: 42, maxHeight: 100, textAlignVertical: "top" }, sendButton: { backgroundColor: "#6554D9", borderRadius: 10, paddingHorizontal: 15, paddingVertical: 13 },
   error: { color: "#B42318", backgroundColor: "#FEECEB", borderRadius: 10, padding: 12, fontSize: 12 },
 });

@@ -1,9 +1,10 @@
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as Location from "expo-location";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -13,15 +14,40 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { discountPercent, formatInr } from "@omino/shared";
-import { FloatingCartBar } from "@/components/FloatingCartBar";
+import { discountPercent, formatInr, type Category, type ComboCrate, type Product } from "@omino/shared";
 import { ProductCard } from "@/components/ProductCard";
 import { OminoTheme } from "@/constants/theme";
 import { useOmino } from "@/context/OminoContext";
+import { api } from "@/lib/api";
 
-const QUICK_PINCODES = ["560034", "560038", "560095", "560102", "110001"];
+const SEARCH_HINTS = [
+  'Search "paracetamol"',
+  'Search "biryani"',
+  'Search "milk"',
+  'Search "band-aid"',
+  'Search "cold coffee"',
+  'Search "atta"',
+];
+
+const QUICK_PINCODES = ["533001", "560034", "560038", "560095", "560102"];
 type QuickFilter = "all" | "under_99" | "high_discount";
 
+const ONE_CLICK_HUBS = [
+  { label: "Groceries", slug: "fruits-veg" },
+  { label: "Medicines", slug: "medicines-pharmacy" },
+  { label: "Hot Food", slug: "hot-food-meals" },
+  { label: "Dairy & Bakery", slug: "dairy" },
+  { label: "Personal Care", slug: "personal-care" },
+  { label: "Home Needs", slug: "cleaning" },
+];
+
+const TRUST_ITEMS = [
+  { icon: "⚡", title: "10-Min Crate Delivery", sub: "Packed fresh at your nearest OMINO store" },
+  { icon: "🥬", title: "Cold-Chain Quality", sub: "Temperature-controlled dairy & produce" },
+  { icon: "🎉", title: "Free Delivery ₹199+", sub: "Plus extra savings with OMINO50 & FIRST20" },
+];
+
+/** Customer home screen — mirrors apps/web Storefront mobile view. */
 export default function HomeScreen() {
   const {
     home,
@@ -30,43 +56,64 @@ export default function HomeScreen() {
     serviceability,
     loading,
     error,
-    notifications,
-    unreadCount,
-    notificationsError,
-    latestToast,
-    dismissToast,
-    markNotificationRead,
-    markAllNotificationsRead,
+    retryInit,
     checkPincode,
     addComboCrate,
+    reorder,
   } = useOmino();
-  const [notifOpen, setNotifOpen] = useState(false);
+
   const activeOrder =
-    orders.find(
-      (o) => o.status !== "delivered" && o.status !== "cancelled",
-    ) ?? null;
-  const [pinInput, setPinInput] = useState(pincode);
-  const [showPinEditor, setShowPinEditor] = useState(false);
+    orders.find((o) => o.status !== "delivered" && o.status !== "cancelled") ?? null;
+
+  const [hintIdx, setHintIdx] = useState(0);
+  const [search, setSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<Product[] | null>(null);
+  const [searching, setSearching] = useState(false);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
-  const [locating, setLocating] = useState(false);
-  const [locationMessage, setLocationMessage] = useState("");
   const [addingComboId, setAddingComboId] = useState<string | null>(null);
 
-  async function handleAddCombo(crate: NonNullable<NonNullable<typeof home>["combos"]>[number]) {
-    if (addingComboId) return;
-    setAddingComboId(crate.id);
-    try {
-      await addComboCrate(crate);
-      Alert.alert("Added to cart", `${crate.title} was added to your cart.`);
-    } catch (err) {
-      Alert.alert(
-        "Unable to add all items",
-        err instanceof Error ? err.message : "Please try again.",
-      );
-    } finally {
-      setAddingComboId(null);
+  const [pincodeOpen, setPincodeOpen] = useState(false);
+  const [pinInput, setPinInput] = useState(pincode);
+  const [locating, setLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState("");
+
+  const [conciergeOpen, setConciergeOpen] = useState(false);
+  const [conciergeNote, setConciergeNote] = useState("");
+  const [conciergeSent, setConciergeSent] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => setHintIdx((i) => (i + 1) % SEARCH_HINTS.length), 2600);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    setPinInput(pincode);
+  }, [pincode]);
+
+  useEffect(() => {
+    const q = search.trim();
+    if (!q) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
     }
-  }
+    let active = true;
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.search(q);
+        if (active) setSearchResults(res.products);
+      } catch {
+        if (active) setSearchResults([]);
+      } finally {
+        if (active) setSearching(false);
+      }
+    }, 220);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [search]);
 
   const filteredShelves = useMemo(() => {
     const shelves = home?.shelves ?? [];
@@ -83,6 +130,60 @@ export default function HomeScreen() {
       .filter((shelf) => shelf.products.length > 0);
   }, [home, quickFilter]);
 
+  const buyAgainProducts = useMemo(() => {
+    if (!home || orders.length === 0) return [];
+    const catalogById = new Map<string, Product>();
+    for (const shelf of home.shelves) {
+      for (const p of shelf.products) catalogById.set(p.id, p);
+    }
+    const seen = new Map<string, Product>();
+    for (const order of orders) {
+      for (const item of order.items) {
+        const prod = catalogById.get(item.productId);
+        if (prod && !seen.has(prod.id)) seen.set(prod.id, prod);
+      }
+    }
+    return Array.from(seen.values()).slice(0, 10);
+  }, [home, orders]);
+
+  function openCategory(category: Category | undefined) {
+    if (!category) return;
+    router.push({ pathname: "/explore", params: { categoryId: category.id } });
+  }
+
+  async function handleAddCombo(crate: ComboCrate) {
+    if (addingComboId) return;
+    setAddingComboId(crate.id);
+    try {
+      await addComboCrate(crate);
+      Alert.alert("Added to cart", `${crate.title} was added to your cart.`);
+    } catch (err) {
+      Alert.alert("Unable to add all items", err instanceof Error ? err.message : "Please try again.");
+    } finally {
+      setAddingComboId(null);
+    }
+  }
+
+  async function applyPincode(nextPin: string) {
+    const clean = nextPin.replace(/\D/g, "").slice(0, 6);
+    setPinInput(clean);
+    if (clean.length !== 6) {
+      setLocationMessage("Enter a valid 6-digit pincode.");
+      return;
+    }
+    try {
+      const res = await checkPincode(clean);
+      if (res.serviceable) {
+        setLocationMessage("");
+        setPincodeOpen(false);
+      } else {
+        setLocationMessage(res.message || `OMINO is not serving ${clean} yet.`);
+      }
+    } catch (err) {
+      setLocationMessage(err instanceof Error ? err.message : "Could not check this pincode.");
+    }
+  }
+
   async function useCurrentLocation() {
     setLocating(true);
     setLocationMessage("");
@@ -92,10 +193,7 @@ export default function HomeScreen() {
         setLocationMessage("Location permission denied. Enter your pincode manually.");
         return;
       }
-
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const [place] = await Location.reverseGeocodeAsync({
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
@@ -105,216 +203,205 @@ export default function HomeScreen() {
         setLocationMessage("Couldn't detect a 6-digit pincode. Please enter it manually.");
         return;
       }
-
-      setPinInput(detectedPin);
-      const result = await checkPincode(detectedPin);
-      if (!result.serviceable) {
-        setLocationMessage(result.message || `OMINO is not serving ${detectedPin} yet.`);
-        return;
-      }
-      setLocationMessage(`Location detected: ${place?.city || place?.district || "Nearby area"} · ${detectedPin}`);
-      setShowPinEditor(false);
-    } catch (e) {
-      setLocationMessage(e instanceof Error ? e.message : "Unable to detect your location.");
+      await applyPincode(detectedPin);
+    } catch (err) {
+      setLocationMessage(err instanceof Error ? err.message : "Unable to detect your location.");
     } finally {
       setLocating(false);
     }
   }
 
-  async function applyPincode(nextPin: string) {
-    setPinInput(nextPin);
-    try {
-      await checkPincode(nextPin);
-      setShowPinEditor(false);
-    } catch {
-      // handled by serviceability state
-    }
-  }
+  const hasSearch = !!search.trim();
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.brandHeader}>
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.brandSub}>OMINO in</Text>
-              <Text style={styles.brandEta}>
-                {serviceability?.serviceable
-                  ? `${serviceability.etaMinutes} minutes`
-                  : "10 minutes"}
-              </Text>
-              <Pressable onPress={() => setShowPinEditor((v) => !v)}>
-                <Text style={styles.locationText}>
-                  {pincode}
-                  {serviceability?.city ? `, ${serviceability.city}` : ""} ·{" "}
-                  {home?.storeName ?? "OMINO Hub"} ▾
-                </Text>
-              </Pressable>
+    <SafeAreaView edges={["top"]} style={styles.safe}>
+      {/* WebHeader (mobile view) */}
+      <View style={styles.header}>
+        <View style={styles.headerTop}>
+          <View style={styles.brandRow}>
+            <View style={styles.logoMark}>
+              <Text style={styles.logoMarkText}>O</Text>
             </View>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Pressable
-                onPress={() => setNotifOpen(true)}
-                style={styles.avatarBtn}
-              >
-                <Text style={styles.avatarText}>🔔</Text>
-                {unreadCount > 0 && (
-                  <View style={styles.notifBadge}>
-                    <Text style={styles.notifBadgeText}>{unreadCount}</Text>
-                  </View>
-                )}
-              </Pressable>
-              <Pressable
-                onPress={() => router.push("/orders")}
-                style={styles.avatarBtn}
-              >
-                <Text style={styles.avatarText}>👤</Text>
-              </Pressable>
+            <View>
+              <Text style={styles.brandName}>OMINO</Text>
             </View>
           </View>
-
-          {latestToast && (
-            <Pressable
-              onPress={() => {
-                markNotificationRead(latestToast.id).catch(() => undefined);
-                dismissToast();
-                if (latestToast.orderId) router.push("/orders");
-              }}
-              style={styles.toastBanner}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.toastTitle}>{latestToast.title}</Text>
-                <Text style={styles.toastBody}>{latestToast.body}</Text>
-              </View>
-              <Text style={styles.toastClose}>✕</Text>
+          <View style={styles.headerActions}>
+            <Pressable onPress={() => setPincodeOpen(true)} style={styles.cityBtn}>
+              <Text style={styles.cityName}>Kakinada</Text>
+              <Text style={styles.citySub} numberOfLines={1}>
+                {pincode} · Andhra Pradesh
+              </Text>
             </Pressable>
-          )}
-
-          <Pressable
-            onPress={() => router.push("/explore")}
-            style={styles.searchTrigger}
-          >
-            <Text style={styles.searchIcon}>🔍</Text>
-            <Text style={styles.searchPlaceholder}>
-              Search &ldquo;milk&rdquo;, &ldquo;paneer&rdquo;, &ldquo;atta&rdquo;...
-            </Text>
-          </Pressable>
+            <Pressable onPress={() => router.push("/orders")} style={styles.loginBtn}>
+              <Text style={styles.loginBtnText} numberOfLines={1}>
+                Login
+              </Text>
+            </Pressable>
+          </View>
         </View>
 
-        <View style={styles.body}>
-          {activeOrder && (
-            <Pressable
-              onPress={() => router.push("/orders")}
-              style={styles.liveOrderBanner}
-            >
-              <Text style={styles.liveOrderTitle}>
-                🛵 Order #{activeOrder.id.slice(0, 8)} ·{" "}
-                {activeOrder.status.replaceAll("_", " ")}
-              </Text>
-              <Text style={styles.liveOrderCta}>
-                {activeOrder.etaMinutes}m →
-              </Text>
-            </Pressable>
-          )}
+        <View style={styles.searchWrap}>
+          <Text style={styles.searchIcon}>🔍</Text>
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            placeholder={SEARCH_HINTS[hintIdx]}
+            placeholderTextColor="#A1A1AA"
+            style={styles.searchInput}
+            returnKeyType="search"
+          />
+        </View>
+      </View>
 
-          {showPinEditor && (
-            <View style={styles.pinBox}>
-              <Pressable
-                onPress={useCurrentLocation}
-                disabled={locating}
-                style={styles.currentLocationBtn}
-              >
-                <Text style={styles.currentLocationText}>
-                  {locating ? "Detecting your location…" : "◎ Use my current location"}
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {activeOrder && (
+          <Pressable onPress={() => router.push("/orders")} style={styles.liveOrderBanner}>
+            <View style={styles.liveOrderLeft}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveOrderIcon}>🛵</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.liveOrderLabel}>
+                  LIVE ORDER · {activeOrder.status.replaceAll("_", " ")}
                 </Text>
-              </Pressable>
-              {!!locationMessage && (
-                <Text style={styles.locationMessage}>{locationMessage}</Text>
-              )}
-              <View style={styles.pinRow}>
-                <TextInput
-                  value={pinInput}
-                  onChangeText={(t) => setPinInput(t.replace(/\D/g, ""))}
-                  maxLength={6}
-                  keyboardType="number-pad"
-                  placeholder="6-digit pincode"
-                  style={styles.pinInput}
-                />
-                <Pressable
-                  onPress={() => applyPincode(pinInput)}
-                  style={styles.pinBtn}
-                >
-                  <Text style={styles.pinBtnText}>Apply</Text>
-                </Pressable>
+                <Text style={styles.liveOrderTitle}>
+                  Order #{activeOrder.id.slice(0, 8)} arriving in {activeOrder.etaMinutes} mins
+                </Text>
               </View>
-              <View style={styles.pinChips}>
-                {QUICK_PINCODES.map((p) => (
-                  <Pressable
-                    key={p}
-                    onPress={() => applyPincode(p)}
-                    style={[
-                      styles.pinChip,
-                      p === pincode && styles.pinChipActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.pinChipText,
-                        p === pincode && styles.pinChipTextActive,
-                      ]}
-                    >
-                      {p}
-                    </Text>
-                  </Pressable>
+            </View>
+            <Text style={styles.liveOrderCta}>Track →</Text>
+          </Pressable>
+        )}
+
+        {serviceability && !serviceability.serviceable && (
+          <View style={styles.warnBox}>
+            <Text style={styles.warnText}>
+              <Text style={{ fontWeight: "800" }}>{serviceability.pincode}:</Text> {serviceability.message}
+            </Text>
+            <Pressable onPress={() => setPincodeOpen(true)} style={styles.warnBtn}>
+              <Text style={styles.warnBtnText}>Switch pincode</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {hasSearch ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>
+                {searching ? "Searching..." : `Showing results for "${search.trim()}" (${searchResults?.length ?? 0})`}
+              </Text>
+              <Pressable onPress={() => setSearch("")}>
+                <Text style={styles.linkText}>Clear search</Text>
+              </Pressable>
+            </View>
+            {searchResults !== null && searchResults.length === 0 && !searching ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyText}>
+                  No products matched your search. Try “milk”, “atta”, or “paneer”.
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.grid}>
+                {(searchResults ?? []).map((product) => (
+                  <ProductCard key={product.id} product={product} compact />
                 ))}
               </View>
-            </View>
-          )}
-
-          {serviceability && !serviceability.serviceable && (
-            <View style={styles.warningBox}>
-              <Text style={styles.warningText}>{serviceability.message}</Text>
-            </View>
-          )}
-
-          {loading ? (
-            <ActivityIndicator
-              size="large"
-              color={OminoTheme.primary}
-              style={{ marginTop: 40 }}
-            />
-          ) : error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorTitle}>{error}</Text>
-              <Text style={styles.errorSub}>
-                Ensure OMINO API is running on port 4000.
+            )}
+          </View>
+        ) : loading ? (
+          <View style={styles.grid}>
+            {Array.from({ length: 6 }).map((_, i) => (
+              <View key={i} style={styles.skeleton} />
+            ))}
+          </View>
+        ) : error ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorTitle}>{error}</Text>
+            <Text style={styles.errorSub}>Check your internet connection and retry.</Text>
+            <Pressable onPress={() => void retryInit()} style={styles.errorBtn}>
+              <Text style={styles.errorBtnText}>Retry Connection</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            {/* Hero banner (web Storefront hero) */}
+            <View style={styles.hero}>
+              <View style={styles.heroGlow} />
+              <View style={styles.heroBadge}>
+                <Text style={styles.heroBadgeText}>
+                  ⚡ ONE CLICK · MANY SOLUTIONS · {home?.storeName ?? "OMINO"}
+                </Text>
+              </View>
+              <Text style={styles.heroTitle}>
+                Groceries, Medicines, Hot Food &amp; More in 10 mins
               </Text>
+              <Text style={styles.heroSub}>
+                One call or one click for everything you need — fresh farm groceries, urgent
+                pharmacy care, hot meals &amp; daily essentials.
+              </Text>
+              <View style={styles.heroButtons}>
+                <Pressable
+                  onPress={() =>
+                    openCategory(home?.categories.find((c) => c.slug === "medicines-pharmacy"))
+                  }
+                  style={styles.heroBtnLight}
+                >
+                  <Text style={styles.heroBtnGreenText}>💊 Medicines</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    openCategory(home?.categories.find((c) => c.slug === "hot-food-meals"))
+                  }
+                  style={styles.heroBtnLight}
+                >
+                  <Text style={styles.heroBtnDarkText}>🍽 Hot Food</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setConciergeSent(false);
+                    setConciergeOpen(true);
+                  }}
+                  style={styles.heroBtnDark}
+                >
+                  <Text style={styles.heroBtnDarkOnDarkText}>📞 1-Call Concierge</Text>
+                </Pressable>
+              </View>
             </View>
-          ) : (
-            <>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.bannerList}
-              >
-                {home?.banners.map((banner, idx) => {
-                  const targetSlugs = ["fruits-veg", "dairy", "instant"];
-                  const targetCat = home.categories.find(
-                    (c) => c.slug === targetSlugs[idx],
-                  );
+
+            {/* One-Click Solutions strip */}
+            <View style={styles.solutionsCard}>
+              <Text style={styles.solutionsLabel}>ONE CLICK SOLUTIONS:</Text>
+              <View style={styles.chipsWrap}>
+                {ONE_CLICK_HUBS.map((hub) => (
+                  <Pressable
+                    key={hub.slug}
+                    onPress={() => openCategory(home?.categories.find((c) => c.slug === hub.slug))}
+                    style={styles.solutionChip}
+                  >
+                    <Text style={styles.solutionChipText}>{hub.label}</Text>
+                  </Pressable>
+                ))}
+                <Pressable onPress={() => router.push("/request")} style={styles.customRequestBtn}>
+                  <Text style={styles.customRequestText}>⚡ Custom Request</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Banners */}
+            {home?.banners && home.banners.length > 0 && (
+              <View style={styles.section}>
+                {home.banners.map((banner, idx) => {
+                  const targetSlugs = ["medicines-pharmacy", "hot-food-meals", "fruits-veg"];
+                  const targetCat = home.categories.find((c) => c.slug === targetSlugs[idx]);
                   return (
                     <Pressable
                       key={banner.id}
-                      onPress={() =>
-                        targetCat &&
-                        router.push({
-                          pathname: "/explore",
-                          params: { categoryId: targetCat.id },
-                        })
-                      }
-                      style={[
-                        styles.bannerCard,
-                        { backgroundColor: banner.tint },
-                      ]}
+                      onPress={() => openCategory(targetCat)}
+                      style={[styles.bannerCard, { backgroundColor: banner.tint }]}
                     >
                       <View style={{ flex: 1 }}>
                         <Text style={styles.bannerTitle}>{banner.title}</Text>
@@ -324,28 +411,17 @@ export default function HomeScreen() {
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </View>
+            )}
 
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Shop by category</Text>
+            {/* Shop by category */}
+            {home?.categories && (
+              <View style={styles.categoryCard}>
+                <Text style={styles.cardHeading}>Shop by category</Text>
                 <View style={styles.categoryGrid}>
-                  {home?.categories.map((cat) => (
-                    <Pressable
-                      key={cat.id}
-                      onPress={() =>
-                        router.push({
-                          pathname: "/explore",
-                          params: { categoryId: cat.id },
-                        })
-                      }
-                      style={styles.categoryItem}
-                    >
-                      <View
-                        style={[
-                          styles.categoryIcon,
-                          { backgroundColor: cat.tint },
-                        ]}
-                      >
+                  {home.categories.map((cat) => (
+                    <Pressable key={cat.id} onPress={() => openCategory(cat)} style={styles.categoryItem}>
+                      <View style={[styles.categoryIcon, { backgroundColor: cat.tint }]}>
                         <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
                       </View>
                       <Text numberOfLines={2} style={styles.categoryName}>
@@ -355,177 +431,263 @@ export default function HomeScreen() {
                   ))}
                 </View>
               </View>
+            )}
 
-              {(home?.combos?.length ?? 0) > 0 && (
-                <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>Curated Combo Crates</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.shelfRow}
-                  >
-                    {home!.combos!.map((crate) => (
-                      <View
-                        key={crate.id}
-                        style={[
-                          styles.comboCard,
-                          { backgroundColor: crate.tint },
-                        ]}
-                      >
-                        <Text style={{ fontSize: 28 }}>{crate.emoji}</Text>
-                        <Text style={styles.comboTitle}>{crate.title}</Text>
-                        <Text style={styles.comboSub}>{crate.subtitle}</Text>
-                        <View style={styles.comboFooter}>
-                          <Text style={styles.comboPrice}>
-                            {formatInr(crate.bundlePricePaise)}
-                          </Text>
-                          <Pressable
-                            onPress={() => void handleAddCombo(crate)}
-                            disabled={addingComboId !== null}
-                            style={[
-                              styles.comboBtn,
-                              addingComboId !== null && { opacity: 0.55 },
-                            ]}
-                          >
-                            <Text style={styles.comboBtnText}>
-                              {addingComboId === crate.id ? "Adding..." : "+ Add"}
-                            </Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                    ))}
-                  </ScrollView>
-                </View>
-              )}
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterChipsRow}
-              >
-                {(
-                  [
-                    { id: "all", label: "All Shelves" },
-                    { id: "under_99", label: "Under ₹99" },
-                    { id: "high_discount", label: "15%+ Off" },
-                  ] as const
-                ).map((chip) => {
-                  const active = quickFilter === chip.id;
-                  return (
-                    <Pressable
-                      key={chip.id}
-                      onPress={() => setQuickFilter(chip.id)}
-                      style={[
-                        styles.filterChip,
-                        active && styles.filterChipActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          active && styles.filterChipTextActive,
-                        ]}
-                      >
-                        {chip.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              {filteredShelves.map((shelf) => (
-                <View key={shelf.id} style={styles.section}>
-                  <View style={styles.shelfHeader}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Text style={styles.sectionTitle}>{shelf.title}</Text>
-                      {shelf.id === "deals" && (
-                        <Text style={styles.flashBadge}>⚡ FLASH</Text>
-                      )}
-                    </View>
-                    {shelf.categoryId && (
-                      <Pressable
-                        onPress={() =>
-                          router.push({
-                            pathname: "/explore",
-                            params: { categoryId: shelf.categoryId },
-                          })
-                        }
-                      >
-                        <Text style={styles.seeAll}>see all</Text>
-                      </Pressable>
-                    )}
+            {/* Trust strip */}
+            <View style={styles.section}>
+              {TRUST_ITEMS.map((item) => (
+                <View key={item.title} style={styles.trustCard}>
+                  <View style={styles.trustIconBox}>
+                    <Text style={{ fontSize: 18 }}>{item.icon}</Text>
                   </View>
-              <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.shelfRow}
-                  >
-                    {shelf.products.map((product) => (
-                      <ProductCard key={product.id} product={product} />
-                    ))}
-                  </ScrollView>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.trustTitle}>{item.title}</Text>
+                    <Text style={styles.trustSub}>{item.sub}</Text>
+                  </View>
                 </View>
               ))}
-            </>
-          )}
-        </View>
+            </View>
+
+            {/* Curated Combo Crates */}
+            {home?.combos && home.combos.length > 0 && quickFilter === "all" && (
+              <View style={styles.section}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.sectionTitle}>Curated Combo Crates</Text>
+                  <View style={styles.saveBadge}>
+                    <Text style={styles.saveBadgeText}>Save 15% on bundles</Text>
+                  </View>
+                </View>
+                {home.combos.map((crate) => (
+                  <View key={crate.id} style={styles.comboCard}>
+                    <View style={styles.comboTop}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.comboTitle}>{crate.title}</Text>
+                        <Text style={styles.comboSub}>{crate.subtitle}</Text>
+                      </View>
+                      <View style={[styles.comboEmojiBox, { backgroundColor: crate.tint }]}>
+                        <Text style={{ fontSize: 24 }}>{crate.emoji}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.comboItems}>
+                      {crate.items.map((item) => (
+                        <View key={item.productId} style={styles.comboItemChip}>
+                          <Text style={styles.comboItemText}>
+                            {item.emoji} {item.name}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                    <View style={styles.comboFooter}>
+                      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+                        <Text style={styles.comboPrice}>{formatInr(crate.bundlePricePaise)}</Text>
+                        <Text style={styles.comboMrp}>{formatInr(crate.mrpPaise)}</Text>
+                      </View>
+                      <Pressable
+                        onPress={() => void handleAddCombo(crate)}
+                        disabled={addingComboId !== null}
+                        style={[styles.comboBtn, addingComboId !== null && { opacity: 0.55 }]}
+                      >
+                        <Text style={styles.comboBtnText}>
+                          {addingComboId === crate.id ? "Adding..." : "+ Add Crate"}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* Buy it again */}
+            {buyAgainProducts.length > 0 && quickFilter === "all" && (
+              <View style={styles.section}>
+                {orders[0] && (
+                  <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+                    <Pressable
+                      onPress={async () => {
+                        try {
+                          await reorder(orders[0]);
+                          router.push("/cart");
+                        } catch (err) {
+                          Alert.alert("Reorder failed", err instanceof Error ? err.message : "Please try again.");
+                        }
+                      }}
+                      style={styles.repeatBtn}
+                    >
+                      <Text style={styles.repeatBtnText}>↻ Repeat last order</Text>
+                    </Pressable>
+                  </View>
+                )}
+                <View style={styles.shelfHeaderRow}>
+                  <Text style={styles.shelfTitle}>Buy it again</Text>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
+                  {buyAgainProducts.map((product) => (
+                    <ProductCard key={product.id} product={product} />
+                  ))}
+                </ScrollView>
+              </View>
+            )}
+
+            {/* Quick filters */}
+            <View style={styles.filterRow}>
+              {(
+                [
+                  { id: "all", label: "All Shelves" },
+                  { id: "under_99", label: "Under ₹99" },
+                  { id: "high_discount", label: "15%+ Off" },
+                ] as const
+              ).map((chip) => {
+                const active = quickFilter === chip.id;
+                return (
+                  <Pressable
+                    key={chip.id}
+                    onPress={() => setQuickFilter(chip.id)}
+                    style={[styles.filterChip, active && styles.filterChipActive]}
+                  >
+                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                      {chip.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Shelves */}
+            {filteredShelves.map((shelf) => (
+              <View key={shelf.id} style={styles.section}>
+                <View style={styles.shelfHeaderRow}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", flex: 1 }}>
+                    <Text style={styles.shelfTitle}>{shelf.title}</Text>
+                    {shelf.id === "deals" && (
+                      <View style={styles.dealBadge}>
+                        <Text style={styles.dealBadgeText}>⚡ FLASH</Text>
+                      </View>
+                    )}
+                  </View>
+                  {shelf.categoryId && (
+                    <Pressable
+                      onPress={() =>
+                        router.push({ pathname: "/explore", params: { categoryId: shelf.categoryId } })
+                      }
+                    >
+                      <Text style={styles.seeAll}>see all</Text>
+                    </Pressable>
+                  )}
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
+                  {shelf.products.map((product) => (
+                    <ProductCard key={product.id} product={product} />
+                  ))}
+                </ScrollView>
+              </View>
+            ))}
+          </>
+        )}
       </ScrollView>
 
-      <FloatingCartBar />
-
-      <Modal
-        visible={notifOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setNotifOpen(false)}
-      >
+      {/* Delivery location sheet */}
+      <Modal visible={pincodeOpen} transparent animationType="slide" onRequestClose={() => setPincodeOpen(false)}>
         <View style={styles.modalBackdrop}>
+          <Pressable style={{ flex: 1 }} onPress={() => setPincodeOpen(false)} />
           <View style={styles.modalSheet}>
-            <View style={styles.header}>
-              <Text style={styles.sectionTitle}>Notifications</Text>
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                {unreadCount > 0 && (
-                  <Pressable
-                    onPress={() =>
-                      markAllNotificationsRead().catch((err) => Alert.alert("Could not update notifications", err instanceof Error ? err.message : "Please try again."))
-                    }
-                  >
-                    <Text style={styles.seeAll}>Mark all read</Text>
-                  </Pressable>
-                )}
-                <Pressable onPress={() => setNotifOpen(false)}>
-                  <Text style={styles.sectionTitle}>✕</Text>
-                </Pressable>
-              </View>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Delivery location</Text>
+              <Pressable onPress={() => setPincodeOpen(false)}>
+                <Text style={styles.modalClose}>✕</Text>
+              </Pressable>
             </View>
-            <ScrollView style={{ maxHeight: 380, marginTop: 10 }}>
-              {!!notificationsError && <Text style={{ color: "#B42318", paddingVertical: 8 }}>{notificationsError}</Text>}
-              {notifications.length === 0 ? (
-                <Text style={{ color: "#666", paddingVertical: 24, textAlign: "center" }}>
-                  No notifications yet. Place an order to get live alerts!
-                </Text>
-              ) : (
-                notifications.map((n) => (
-                  <Pressable
-                    key={n.id}
-                    onPress={() => {
-                      markNotificationRead(n.id).catch((err) => Alert.alert("Could not mark notification as read", err instanceof Error ? err.message : "Please try again."));
-                      if (n.orderId) {
-                        setNotifOpen(false);
-                        router.push("/orders");
-                      }
-                    }}
-                    style={[
-                      styles.notifRow,
-                      !n.isRead && styles.notifRowUnread,
-                    ]}
-                  >
-                    <Text style={styles.notifTitle}>{n.title}</Text>
-                    <Text style={styles.notifBody}>{n.body}</Text>
-                  </Pressable>
-                ))
-              )}
-            </ScrollView>
+            <View style={styles.pinInfoBox}>
+              <Text style={styles.pinInfoCity}>Kakinada, Andhra Pradesh</Text>
+              <Text style={styles.pinInfoPin}>{pincode}</Text>
+              <Text style={styles.pinInfoText}>
+                {serviceability?.serviceable
+                  ? "OMINO delivery is available in this area."
+                  : "OMINO is preparing delivery for this area."}
+              </Text>
+            </View>
+            <Pressable onPress={useCurrentLocation} disabled={locating} style={styles.locationBtn}>
+              <Text style={styles.locationBtnText}>
+                {locating ? "Detecting your location…" : "◎ Use my current location"}
+              </Text>
+            </Pressable>
+            {!!locationMessage && <Text style={styles.locationMessage}>{locationMessage}</Text>}
+            <View style={styles.pinRow}>
+              <TextInput
+                value={pinInput}
+                onChangeText={(t) => setPinInput(t.replace(/\D/g, "").slice(0, 6))}
+                maxLength={6}
+                keyboardType="number-pad"
+                placeholder="6-digit pincode"
+                placeholderTextColor="#A1A1AA"
+                style={styles.pinInput}
+              />
+              <Pressable onPress={() => void applyPincode(pinInput)} style={styles.pinBtn}>
+                <Text style={styles.pinBtnText}>Apply</Text>
+              </Pressable>
+            </View>
+            <View style={styles.pinChips}>
+              {QUICK_PINCODES.map((p) => (
+                <Pressable
+                  key={p}
+                  onPress={() => void applyPincode(p)}
+                  style={[styles.pinChip, p === pincode && styles.pinChipActive]}
+                >
+                  <Text style={[styles.pinChipText, p === pincode && styles.pinChipTextActive]}>{p}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* 1-Call Concierge modal */}
+      <Modal visible={conciergeOpen} transparent animationType="fade" onRequestClose={() => setConciergeOpen(false)}>
+        <View style={styles.conciergeBackdrop}>
+          <View style={styles.conciergeCard}>
+            <View style={styles.modalHeader}>
+              <View style={styles.conciergeBadge}>
+                <Text style={styles.conciergeBadgeText}>✨ ONE CALL · MANY SOLUTIONS</Text>
+              </View>
+              <Pressable onPress={() => setConciergeOpen(false)}>
+                <Text style={styles.modalClose}>✕</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.conciergeTitle}>OMINO 1-Call &amp; Custom Concierge</Text>
+            <Text style={styles.conciergeText}>
+              Need medicines, hot meals, groceries, or urgent errands together? Call our 10-min desk
+              or type your list below.
+            </Text>
+            <Pressable
+              onPress={() => Linking.openURL("tel:+918045680100").catch(() => undefined)}
+              style={styles.conciergeCallBtn}
+            >
+              <Text style={styles.conciergeCallText}>📞 Call OMINO Express (+91 80 4568 0100)</Text>
+            </Pressable>
+            <View style={styles.conciergeDivider} />
+            <Text style={styles.conciergeLabel}>Or send a 1-click custom request:</Text>
+            <TextInput
+              value={conciergeNote}
+              onChangeText={setConciergeNote}
+              multiline
+              placeholder="e.g. Dolo 650 + 1L Nandini Milk + Veg Biryani Bowl"
+              placeholderTextColor="#A1A1AA"
+              style={styles.conciergeInput}
+            />
+            <Pressable
+              onPress={() => {
+                if (!conciergeNote.trim()) return;
+                setConciergeSent(true);
+                setConciergeNote("");
+              }}
+              style={styles.conciergeSendBtn}
+            >
+              <Text style={styles.conciergeSendText}>Send 1-Click Request</Text>
+            </Pressable>
+            {conciergeSent && (
+              <Text style={styles.conciergeSuccess}>
+                ✓ Request received! Our nearest OMINO hub is preparing your multi-solution crate.
+              </Text>
+            )}
           </View>
         </View>
       </Modal>
@@ -534,391 +696,398 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  safe: { flex: 1, backgroundColor: OminoTheme.surface },
+  header: {
+    backgroundColor: "#FFFFFF",
+    borderBottomWidth: 1,
+    borderBottomColor: "#EEEEEE",
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 10,
+    gap: 10,
+  },
+  headerTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  logoMark: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: OminoTheme.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  logoMarkText: { color: "#FFFFFF", fontSize: 17, fontWeight: "900" },
+  brandName: { fontSize: 20, fontWeight: "900", letterSpacing: -0.5, color: OminoTheme.primary },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 },
+  cityBtn: { alignItems: "flex-end" },
+  cityName: { fontSize: 12, fontWeight: "800", color: OminoTheme.title },
+  citySub: { fontSize: 10, color: "#666666", maxWidth: 120 },
+  loginBtn: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E4E4E7",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    maxWidth: 92,
+  },
+  loginBtnText: { fontSize: 12, fontWeight: "700", color: OminoTheme.title },
+  searchWrap: {
+    position: "relative",
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  searchIcon: { position: "absolute", left: 12, fontSize: 14, color: "#A1A1AA", zIndex: 1 },
+  searchInput: {
     flex: 1,
-    backgroundColor: OminoTheme.midnight,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E8E8E8",
+    backgroundColor: "#F8F8F8",
+    paddingLeft: 36,
+    paddingRight: 14,
+    paddingVertical: 9,
+    fontSize: 14,
+    color: OminoTheme.title,
   },
   scrollContent: {
-    paddingBottom: 140,
-    backgroundColor: OminoTheme.canvas,
+    backgroundColor: OminoTheme.page,
+    paddingHorizontal: 14,
+    paddingTop: 16,
+    paddingBottom: 150,
+    gap: 20,
   },
-  brandHeader: {
-    backgroundColor: OminoTheme.midnight,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 16,
-    gap: 12,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-  },
-  header: {
+  section: { gap: 12 },
+  liveOrderBanner: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: OminoTheme.primaryBorder,
+    backgroundColor: "#F3F1FF",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
-  brandSub: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
+  liveOrderLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
+  liveDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: OminoTheme.primary },
+  liveOrderIcon: { fontSize: 18 },
+  liveOrderLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 0.5, color: OminoTheme.primary },
+  liveOrderTitle: { fontSize: 13, fontWeight: "700", color: OminoTheme.title, marginTop: 2 },
+  liveOrderCta: { fontSize: 12, fontWeight: "800", color: OminoTheme.primary },
+  warnBox: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#FCD34D",
+    backgroundColor: "#FFFBEB",
+    padding: 12,
+    gap: 8,
   },
-  brandEta: {
-    fontSize: 22,
-    fontWeight: "900",
-    color: "#FFFFFF",
-    lineHeight: 26,
+  warnText: { fontSize: 13, color: "#92400E" },
+  warnBtn: { alignSelf: "flex-start", borderRadius: 8, backgroundColor: "#78350F", paddingHorizontal: 12, paddingVertical: 6 },
+  warnBtnText: { fontSize: 12, fontWeight: "700", color: "#FFFFFF" },
+
+  hero: {
+    overflow: "hidden",
+    borderRadius: 16,
+    backgroundColor: "#0C831F",
+    padding: 24,
+    gap: 8,
   },
-  locationText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#E4E0FF",
-    marginTop: 1,
+  heroGlow: {
+    position: "absolute",
+    right: -40,
+    top: -40,
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    backgroundColor: "#23A838",
+    opacity: 0.55,
   },
-  avatarBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  heroBadge: {
+    alignSelf: "flex-start",
+    borderRadius: 999,
+    backgroundColor: OminoTheme.midnight,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  heroBadgeText: { fontSize: 10, fontWeight: "900", letterSpacing: 0.5, color: OminoTheme.lavender },
+  heroTitle: { fontSize: 24, lineHeight: 30, fontWeight: "900", letterSpacing: -0.3, color: "#FFFFFF", marginTop: 4 },
+  heroSub: { fontSize: 13, lineHeight: 19, color: "rgba(255,255,255,0.9)" },
+  heroButtons: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  heroBtnLight: { borderRadius: 12, backgroundColor: "#FFFFFF", paddingHorizontal: 14, paddingVertical: 9 },
+  heroBtnDark: { borderRadius: 12, backgroundColor: OminoTheme.midnight, paddingHorizontal: 14, paddingVertical: 9 },
+  heroBtnGreenText: { fontSize: 12, fontWeight: "800", color: OminoTheme.primary },
+  heroBtnDarkText: { fontSize: 12, fontWeight: "800", color: OminoTheme.ink },
+  heroBtnDarkOnDarkText: { fontSize: 12, fontWeight: "800", color: "#FFFFFF" },
+
+  solutionsCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E7ECF0",
     backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
+    padding: 12,
+    gap: 8,
   },
-  avatarText: {
-    fontSize: 18,
+  solutionsLabel: { fontSize: 11, fontWeight: "900", letterSpacing: 0.6, color: OminoTheme.primary, paddingHorizontal: 4 },
+  chipsWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  solutionChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#E7ECF0",
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
-  searchTrigger: {
+  solutionChipText: { fontSize: 12, fontWeight: "700", color: OminoTheme.ink },
+  customRequestBtn: {
+    borderRadius: 999,
+    backgroundColor: OminoTheme.midnight,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  customRequestText: { fontSize: 12, fontWeight: "800", color: OminoTheme.lavender },
+
+  bannerCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    justifyContent: "space-between",
+    borderRadius: 16,
+    padding: 20,
+    gap: 12,
     shadowColor: "#000",
     shadowOpacity: 0.06,
-    shadowRadius: 4,
+    shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
-  searchIcon: {
-    fontSize: 14,
-  },
-  searchPlaceholder: {
-    fontSize: 14,
-    color: "#71717A",
-  },
-  body: {
-    padding: 16,
-    gap: 18,
-  },
-  liveOrderBanner: {
-    backgroundColor: "#EFEDFF",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#D7D1FF",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  liveOrderTitle: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: OminoTheme.primary,
-  },
-  liveOrderCta: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#6554D9",
-  },
-  pinBox: {
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#e4e4e7",
-    padding: 12,
-    gap: 10,
-  },
-  currentLocationBtn: {
-    backgroundColor: "#EFEDFF",
-    borderRadius: 10,
-    padding: 12,
-    alignItems: "center",
-  },
-  currentLocationText: { color: "#6554D9", fontWeight: "800" },
-  locationMessage: { color: "#444", fontSize: 12 },
-  pinRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  pinInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: "#d4d4d8",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 14,
-  },
-  pinBtn: {
-    backgroundColor: "#6554D9",
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    justifyContent: "center",
-  },
-  pinBtnText: {
-    color: "#ffffff",
-    fontWeight: "700",
-    fontSize: 13,
-  },
-  pinChips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-  },
-  pinChip: {
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#e4e4e7",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    backgroundColor: "#f4f4f5",
-  },
-  pinChipActive: {
-    borderColor: "#6554D9",
-    backgroundColor: "#EFEDFF",
-  },
-  pinChipText: {
-    fontSize: 12,
-    color: "#3f3f46",
-    fontWeight: "600",
-  },
-  pinChipTextActive: {
-    color: "#6554D9",
-  },
-  warningBox: {
-    backgroundColor: "#fef3c7",
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#fcd34d",
-  },
-  warningText: {
-    color: "#92400e",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  errorBox: {
-    backgroundColor: "#fef2f2",
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#fecaca",
-  },
-  errorTitle: {
-    color: "#991b1b",
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  errorSub: {
-    color: "#dc2626",
-    fontSize: 12,
-    marginTop: 4,
-  },
-  bannerList: {
-    gap: 12,
-  },
-  bannerCard: {
-    width: 260,
+  bannerTitle: { fontSize: 16, fontWeight: "800", color: "#FFFFFF" },
+  bannerSub: { fontSize: 12, color: "rgba(255,255,255,0.86)", marginTop: 2 },
+  bannerEmoji: { fontSize: 36 },
+
+  categoryCard: {
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E7ECF0",
+    backgroundColor: "#FFFFFF",
     padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
     gap: 12,
   },
-  bannerTitle: {
-    color: "#ffffff",
-    fontSize: 16,
-    fontWeight: "800",
-  },
-  bannerSub: {
-    color: "#f4f4f5",
-    fontSize: 12,
-    marginTop: 4,
-  },
-  bannerEmoji: {
-    fontSize: 36,
-  },
-  section: {
-    gap: 10,
-  },
-  shelfHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#1F1F1F",
-  },
-  seeAll: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#6554D9",
-  },
-  flashBadge: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: "#92400E",
-    backgroundColor: "#FEF3C7",
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 10,
-    overflow: "hidden",
-  },
-  categoryGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  categoryItem: {
-    width: "22.5%",
-    alignItems: "center",
-    gap: 6,
-  },
+  cardHeading: { fontSize: 16, fontWeight: "800", color: OminoTheme.ink },
+  categoryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  categoryItem: { width: "21.5%", alignItems: "center", gap: 6 },
   categoryIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 14,
+    width: "100%",
+    height: 58,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(0,0,0,0.04)",
     alignItems: "center",
     justifyContent: "center",
   },
-  categoryEmoji: {
-    fontSize: 28,
-  },
-  categoryName: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: "#1F1F1F",
-    textAlign: "center",
-  },
-  shelfRow: {
-    gap: 10,
-  },
-  comboCard: {
-    width: 200,
+  categoryEmoji: { fontSize: 28 },
+  categoryName: { fontSize: 11, fontWeight: "700", color: OminoTheme.ink, textAlign: "center" },
+
+  trustCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
     borderRadius: 16,
-    padding: 12,
     borderWidth: 1,
-    borderColor: OminoTheme.border,
-    gap: 4,
+    borderColor: "#E7ECF0",
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  comboTitle: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: OminoTheme.ink,
-    marginTop: 4,
+  trustIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: OminoTheme.primarySoft,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  comboSub: {
-    fontSize: 11,
-    color: OminoTheme.muted,
-  },
-  comboFooter: {
-    marginTop: 8,
+  trustTitle: { fontSize: 12, fontWeight: "800", color: OminoTheme.ink },
+  trustSub: { fontSize: 11, color: OminoTheme.mutedSoft, marginTop: 1 },
+
+  sectionHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-  },
-  comboPrice: {
-    fontSize: 14,
-    fontWeight: "900",
-    color: OminoTheme.ink,
-  },
-  comboBtn: {
-    backgroundColor: OminoTheme.primary,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  comboBtnText: {
-    color: "#FFFFFF",
-    fontSize: 11,
-    fontWeight: "800",
-  },
-  filterChipsRow: {
     gap: 8,
   },
-  filterChip: {
-    borderRadius: 20,
+  sectionTitle: { fontSize: 17, fontWeight: "800", color: OminoTheme.title, flexShrink: 1 },
+  linkText: { fontSize: 12, fontWeight: "800", color: OminoTheme.primary },
+  saveBadge: { borderRadius: 999, backgroundColor: OminoTheme.primarySoft, paddingHorizontal: 10, paddingVertical: 4 },
+  saveBadgeText: { fontSize: 11, fontWeight: "800", color: OminoTheme.primary },
+
+  comboCard: {
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: OminoTheme.border,
-    backgroundColor: OminoTheme.surface,
+    borderColor: "#E7ECF0",
+    backgroundColor: "#FFFFFF",
+    padding: 16,
+    gap: 10,
+  },
+  comboTop: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  comboTitle: { fontSize: 14, fontWeight: "800", color: OminoTheme.ink },
+  comboSub: { fontSize: 12, color: OminoTheme.mutedSoft, marginTop: 2 },
+  comboEmojiBox: { width: 48, height: 48, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  comboItems: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
+  comboItemChip: { borderRadius: 6, backgroundColor: "#F6F8FA", paddingHorizontal: 8, paddingVertical: 2 },
+  comboItemText: { fontSize: 10, fontWeight: "600", color: OminoTheme.mutedSoft },
+  comboFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderTopWidth: 1,
+    borderTopColor: "#F4F4F5",
+    paddingTop: 12,
+    marginTop: 2,
+  },
+  comboPrice: { fontSize: 14, fontWeight: "800", color: OminoTheme.ink },
+  comboMrp: { fontSize: 12, color: "#A1A1AA", textDecorationLine: "line-through" },
+  comboBtn: { borderRadius: 12, backgroundColor: OminoTheme.primary, paddingHorizontal: 16, paddingVertical: 7 },
+  comboBtnText: { fontSize: 12, fontWeight: "800", color: "#FFFFFF" },
+
+  repeatBtn: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: OminoTheme.primary,
+    backgroundColor: OminoTheme.primarySoft,
     paddingHorizontal: 14,
     paddingVertical: 7,
   },
-  filterChipActive: {
-    borderColor: OminoTheme.primary,
-    backgroundColor: OminoTheme.primary,
-  },
-  filterChipText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: OminoTheme.muted,
-  },
-  filterChipTextActive: {
-    color: "#FFFFFF",
-  },
-  notifBadge: {
-    position: "absolute",
-    top: -3,
-    right: -3,
-    backgroundColor: "#DC2626",
-    borderRadius: 9,
-    minWidth: 18,
-    height: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-  },
-  notifBadgeText: {
-    color: "#FFFFFF",
-    fontSize: 10,
-    fontWeight: "800",
-  },
-  toastBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: "#17152B",
-    borderRadius: 12,
-    padding: 12,
-  },
-  toastTitle: { color: "#B7ADFF", fontSize: 12, fontWeight: "800" },
-  toastBody: { color: "#FFFFFF", fontSize: 11, marginTop: 1 },
-  toastClose: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "flex-end",
-  },
-  modalSheet: {
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 18,
-  },
-  notifRow: {
-    padding: 12,
-    borderRadius: 12,
+  repeatBtnText: { fontSize: 12, fontWeight: "800", color: OminoTheme.primary },
+
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  filterChip: {
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: "#E7ECF0",
-    marginBottom: 8,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 16,
+    paddingVertical: 7,
   },
-  notifRowUnread: {
-    backgroundColor: "#EFEDFF",
-    borderColor: "#BCEAD0",
+  filterChipActive: { borderColor: OminoTheme.primary, backgroundColor: OminoTheme.primary },
+  filterChipText: { fontSize: 12, fontWeight: "800", color: OminoTheme.mutedSoft },
+  filterChipTextActive: { color: "#FFFFFF" },
+
+  shelfHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  shelfTitle: { fontSize: 18, fontWeight: "800", color: OminoTheme.title },
+  dealBadge: { borderRadius: 999, backgroundColor: "#FEF3C7", paddingHorizontal: 10, paddingVertical: 3 },
+  dealBadgeText: { fontSize: 10, fontWeight: "800", color: "#92400E" },
+  seeAll: { fontSize: 13, fontWeight: "700", color: OminoTheme.primary },
+  shelfRow: { gap: 12, paddingBottom: 4 },
+
+  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 12 },
+  skeleton: { width: "48%", height: 224, borderRadius: 16, backgroundColor: "#ECEDF2" },
+  emptyBox: { borderRadius: 16, borderWidth: 1, borderColor: "#E4E4E7", backgroundColor: "#FAFAFA", padding: 32 },
+  emptyText: { fontSize: 13, color: OminoTheme.zinc, textAlign: "center" },
+  errorBox: { borderRadius: 16, borderWidth: 1, borderColor: "#FECACA", backgroundColor: "#FEF2F2", padding: 24, alignItems: "center" },
+  errorTitle: { fontSize: 15, fontWeight: "800", color: "#991B1B", textAlign: "center" },
+  errorSub: { fontSize: 12, color: "#DC2626", textAlign: "center", marginTop: 4 },
+  errorBtn: { borderRadius: 12, backgroundColor: OminoTheme.primary, paddingHorizontal: 20, paddingVertical: 8, marginTop: 14 },
+  errorBtnText: { fontSize: 12, fontWeight: "800", color: "#FFFFFF" },
+
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
+  modalSheet: {
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    gap: 12,
   },
-  notifTitle: { fontSize: 13, fontWeight: "800", color: "#14181F" },
-  notifBody: { fontSize: 12, color: "#525C6A", marginTop: 2 },
+  modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  modalTitle: { fontSize: 17, fontWeight: "800", color: OminoTheme.ink },
+  modalClose: { fontSize: 14, fontWeight: "700", color: OminoTheme.zinc, paddingHorizontal: 6 },
+  pinInfoBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: OminoTheme.primaryBorder,
+    backgroundColor: OminoTheme.primarySoft,
+    padding: 16,
+  },
+  pinInfoCity: { fontSize: 13, fontWeight: "800", color: OminoTheme.primary },
+  pinInfoPin: { fontSize: 22, fontWeight: "900", letterSpacing: 1, color: OminoTheme.ink, marginTop: 4 },
+  pinInfoText: { fontSize: 12, color: OminoTheme.mutedSoft, marginTop: 6 },
+  locationBtn: { borderRadius: 12, backgroundColor: OminoTheme.primarySoft, padding: 12, alignItems: "center" },
+  locationBtnText: { fontSize: 13, fontWeight: "800", color: OminoTheme.primaryStrong },
+  locationMessage: { fontSize: 12, color: OminoTheme.mutedSoft },
+  pinRow: { flexDirection: "row", gap: 8 },
+  pinInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#D4D4D8",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+    color: OminoTheme.ink,
+  },
+  pinBtn: { borderRadius: 10, backgroundColor: OminoTheme.primary, paddingHorizontal: 16, justifyContent: "center" },
+  pinBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
+  pinChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  pinChip: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#E4E4E7",
+    backgroundColor: "#F4F4F5",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  pinChipActive: { borderColor: OminoTheme.primary, backgroundColor: OminoTheme.primarySoft },
+  pinChipText: { fontSize: 12, fontWeight: "600", color: "#3F3F46" },
+  pinChipTextActive: { color: OminoTheme.primary },
+
+  conciergeBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 16,
+  },
+  conciergeCard: {
+    width: "100%",
+    maxWidth: 440,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E7ECF0",
+    backgroundColor: "#FFFFFF",
+    padding: 20,
+    gap: 10,
+  },
+  conciergeBadge: { borderRadius: 999, backgroundColor: OminoTheme.primarySoft, paddingHorizontal: 10, paddingVertical: 4 },
+  conciergeBadgeText: { fontSize: 10, fontWeight: "900", color: OminoTheme.primary },
+  conciergeTitle: { fontSize: 18, fontWeight: "900", color: OminoTheme.ink },
+  conciergeText: { fontSize: 12, lineHeight: 18, color: OminoTheme.mutedSoft },
+  conciergeCallBtn: { borderRadius: 12, backgroundColor: OminoTheme.primary, paddingVertical: 12, alignItems: "center" },
+  conciergeCallText: { fontSize: 13, fontWeight: "800", color: "#FFFFFF" },
+  conciergeDivider: { height: 1, backgroundColor: "#F4F4F5", marginVertical: 4 },
+  conciergeLabel: { fontSize: 12, fontWeight: "700", color: OminoTheme.ink },
+  conciergeInput: {
+    minHeight: 76,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E4E4E7",
+    padding: 10,
+    fontSize: 13,
+    textAlignVertical: "top",
+    color: OminoTheme.ink,
+  },
+  conciergeSendBtn: { borderRadius: 12, backgroundColor: OminoTheme.midnight, paddingVertical: 11, alignItems: "center" },
+  conciergeSendText: { fontSize: 12, fontWeight: "900", color: "#FFFFFF" },
+  conciergeSuccess: {
+    borderRadius: 12,
+    backgroundColor: OminoTheme.primarySoft,
+    padding: 10,
+    fontSize: 12,
+    fontWeight: "700",
+    color: OminoTheme.primaryStrong,
+  },
 });
