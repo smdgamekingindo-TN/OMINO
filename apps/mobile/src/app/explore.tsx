@@ -26,7 +26,7 @@ const SORT_OPTIONS: { id: SortMode; label: string }[] = [
 
 /** Browse screen — mirrors apps/web/src/app/categories/page.tsx in mobile view. */
 export default function BrowseScreen() {
-  const { home, loading } = useOmino();
+  const { home, loading, pincode, serviceability } = useOmino();
   const params = useLocalSearchParams<{ categoryId?: string }>();
   const [query, setQuery] = useState("");
   const [selectedParent, setSelectedParent] = useState<Category | null>(null);
@@ -37,6 +37,8 @@ export default function BrowseScreen() {
   const [busy, setBusy] = useState(false);
   const [searchProducts, setSearchProducts] = useState<Product[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchRetry, setSearchRetry] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -83,6 +85,7 @@ export default function BrowseScreen() {
     const q = query.trim();
     if (!q) {
       setSearchProducts([]);
+      setSearchError(null);
       setSearchBusy(false);
       return;
     }
@@ -91,9 +94,15 @@ export default function BrowseScreen() {
     const timer = setTimeout(async () => {
       try {
         const res = await api.search(q);
-        if (active) setSearchProducts(res.products);
-      } catch {
-        if (active) setSearchProducts([]);
+        if (active) {
+          setSearchProducts(res.products);
+          setSearchError(null);
+        }
+      } catch (err) {
+        if (active) {
+          setSearchProducts([]);
+          setSearchError(err instanceof Error ? err.message : "Search is temporarily unavailable.");
+        }
       } finally {
         if (active) setSearchBusy(false);
       }
@@ -102,7 +111,7 @@ export default function BrowseScreen() {
       active = false;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, searchRetry]);
 
   const sortedProducts = useMemo(() => {
     const list = [...products];
@@ -131,8 +140,8 @@ export default function BrowseScreen() {
           </View>
           <View style={styles.headerActions}>
             <View style={styles.locationBox}>
-              <Text style={styles.cityName}>Kakinada</Text>
-              <Text style={styles.citySub}>533001 · Andhra Pradesh</Text>
+              <Text style={styles.cityName}>{serviceability?.city ?? "Delivery location"}</Text>
+              <Text style={styles.citySub}>{pincode} · OMINO</Text>
             </View>
             <Pressable onPress={() => router.push("/orders")} style={styles.loginBtn}>
               <Text style={styles.loginBtnText}>Login</Text>
@@ -157,7 +166,14 @@ export default function BrowseScreen() {
           <Text style={styles.pageTitle}>
             {searchBusy ? "Searching..." : `Showing results for "${query.trim()}" (${searchProducts.length})`}
           </Text>
-          {searchProducts.length === 0 && !searchBusy ? (
+          {searchError ? (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyText}>{searchError}</Text>
+              <Pressable onPress={() => setSearchRetry((value) => value + 1)} style={styles.retrySearchBtn}>
+                <Text style={styles.retrySearchText}>Retry search</Text>
+              </Pressable>
+            </View>
+          ) : searchProducts.length === 0 && !searchBusy ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>No products matched your search.</Text>
             </View>
@@ -435,5 +451,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FAFAFA",
     padding: 24,
   },
+  retrySearchBtn: { alignSelf: "center", marginTop: 12, borderRadius: 9, backgroundColor: OminoTheme.primary, paddingHorizontal: 16, paddingVertical: 9 },
+  retrySearchText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
   emptyText: { fontSize: 13, color: OminoTheme.zinc, textAlign: "center" },
 });
