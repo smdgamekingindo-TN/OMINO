@@ -58,6 +58,13 @@ export default function HomeScreen() {
     error,
     retryInit,
     checkPincode,
+    notifications,
+    unreadCount,
+    notificationsError,
+    latestToast,
+    dismissToast,
+    markNotificationRead,
+    markAllNotificationsRead,
     addComboCrate,
     reorder,
   } = useOmino();
@@ -80,6 +87,9 @@ export default function HomeScreen() {
   const [conciergeOpen, setConciergeOpen] = useState(false);
   const [conciergeNote, setConciergeNote] = useState("");
   const [conciergeSent, setConciergeSent] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchRetry, setSearchRetry] = useState(0);
 
   useEffect(() => {
     const timer = setInterval(() => setHintIdx((i) => (i + 1) % SEARCH_HINTS.length), 2600);
@@ -94,6 +104,7 @@ export default function HomeScreen() {
     const q = search.trim();
     if (!q) {
       setSearchResults(null);
+      setSearchError(null);
       setSearching(false);
       return;
     }
@@ -102,9 +113,15 @@ export default function HomeScreen() {
     const timer = setTimeout(async () => {
       try {
         const res = await api.search(q);
-        if (active) setSearchResults(res.products);
-      } catch {
-        if (active) setSearchResults([]);
+        if (active) {
+          setSearchResults(res.products);
+          setSearchError(null);
+        }
+      } catch (err) {
+        if (active) {
+          setSearchResults(null);
+          setSearchError(err instanceof Error ? err.message : "Search is temporarily unavailable.");
+        }
       } finally {
         if (active) setSearching(false);
       }
@@ -113,7 +130,7 @@ export default function HomeScreen() {
       active = false;
       clearTimeout(timer);
     };
-  }, [search]);
+  }, [search, searchRetry]);
 
   const filteredShelves = useMemo(() => {
     const shelves = home?.shelves ?? [];
@@ -228,15 +245,21 @@ export default function HomeScreen() {
           </View>
           <View style={styles.headerActions}>
             <Pressable onPress={() => setPincodeOpen(true)} style={styles.cityBtn}>
-              <Text style={styles.cityName}>Kakinada</Text>
+              <Text style={styles.cityName}>{serviceability?.city ?? "Delivery location"}</Text>
               <Text style={styles.citySub} numberOfLines={1}>
-                {pincode} · Andhra Pradesh
+                {pincode} · {home?.storeName ?? "OMINO"}
               </Text>
             </Pressable>
+            <Pressable onPress={() => setNotifOpen(true)} style={styles.notificationButton} accessibilityRole="button" accessibilityLabel="Notifications">
+              <Text style={styles.notificationIcon}>🔔</Text>
+              {unreadCount > 0 && (
+                <View style={styles.notificationBadge}>
+                  <Text style={styles.notificationBadgeText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
+                </View>
+              )}
+            </Pressable>
             <Pressable onPress={() => router.push("/orders")} style={styles.loginBtn}>
-              <Text style={styles.loginBtnText} numberOfLines={1}>
-                Login
-              </Text>
+              <Text style={styles.loginBtnText} numberOfLines={1}>Login</Text>
             </Pressable>
           </View>
         </View>
@@ -253,6 +276,28 @@ export default function HomeScreen() {
           />
         </View>
       </View>
+
+      {latestToast && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void markNotificationRead(latestToast.id).catch((err) =>
+              Alert.alert("Could not update notification", err instanceof Error ? err.message : "Please try again."),
+            );
+            dismissToast();
+            if (latestToast.orderId) router.push("/orders");
+          }}
+          style={styles.toastBanner}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.toastTitle}>{latestToast.title}</Text>
+            <Text style={styles.toastBody}>{latestToast.body}</Text>
+          </View>
+          <Pressable onPress={dismissToast} accessibilityLabel="Dismiss notification">
+            <Text style={styles.toastClose}>✕</Text>
+          </Pressable>
+        </Pressable>
+      )}
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -298,7 +343,15 @@ export default function HomeScreen() {
                 <Text style={styles.linkText}>Clear search</Text>
               </Pressable>
             </View>
-            {searchResults !== null && searchResults.length === 0 && !searching ? (
+            {searchError ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorTitle}>Search couldn't be completed</Text>
+                <Text style={styles.errorSub}>{searchError}</Text>
+                <Pressable onPress={() => setSearchRetry((value) => value + 1)} style={styles.errorBtn}>
+                  <Text style={styles.errorBtnText}>Retry search</Text>
+                </Pressable>
+              </View>
+            ) : searchResults !== null && searchResults.length === 0 && !searching ? (
               <View style={styles.emptyBox}>
                 <Text style={styles.emptyText}>
                   No products matched your search. Try “milk”, “atta”, or “paneer”.
@@ -585,6 +638,53 @@ export default function HomeScreen() {
         )}
       </ScrollView>
 
+      {/* Customer notifications */}
+      <Modal visible={notifOpen} transparent animationType="slide" onRequestClose={() => setNotifOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <Pressable style={styles.modalDismissArea} onPress={() => setNotifOpen(false)} />
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Notifications</Text>
+              <View style={styles.notificationActions}>
+                {unreadCount > 0 && (
+                  <Pressable onPress={() => void markAllNotificationsRead().catch((err) =>
+                    Alert.alert("Could not update notifications", err instanceof Error ? err.message : "Please try again."),
+                  )}>
+                    <Text style={styles.seeAll}>Mark all read</Text>
+                  </Pressable>
+                )}
+                <Pressable onPress={() => setNotifOpen(false)} accessibilityLabel="Close notifications">
+                  <Text style={styles.modalClose}>✕</Text>
+                </Pressable>
+              </View>
+            </View>
+            <ScrollView style={styles.notificationList}>
+              {!!notificationsError && <Text style={styles.notificationError}>{notificationsError}</Text>}
+              {notifications.length === 0 ? (
+                <Text style={styles.notificationEmpty}>No notifications yet. Place an order to get live alerts!</Text>
+              ) : notifications.map((notification) => (
+                <Pressable
+                  key={notification.id}
+                  onPress={() => {
+                    void markNotificationRead(notification.id).catch((err) =>
+                      Alert.alert("Could not mark notification as read", err instanceof Error ? err.message : "Please try again."),
+                    );
+                    if (notification.orderId) {
+                      setNotifOpen(false);
+                      router.push("/orders");
+                    }
+                  }}
+                  style={[styles.notificationRow, !notification.isRead && styles.notificationRowUnread]}
+                >
+                  <Text style={styles.notificationTitle}>{notification.title}</Text>
+                  <Text style={styles.notificationBody}>{notification.body}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       {/* Delivery location sheet */}
       <Modal visible={pincodeOpen} transparent animationType="slide" onRequestClose={() => setPincodeOpen(false)}>
         <View style={styles.modalBackdrop}>
@@ -597,7 +697,7 @@ export default function HomeScreen() {
               </Pressable>
             </View>
             <View style={styles.pinInfoBox}>
-              <Text style={styles.pinInfoCity}>Kakinada, Andhra Pradesh</Text>
+              <Text style={styles.pinInfoCity}>{serviceability?.city ?? "Delivery location"}</Text>
               <Text style={styles.pinInfoPin}>{pincode}</Text>
               <Text style={styles.pinInfoText}>
                 {serviceability?.serviceable
@@ -996,6 +1096,23 @@ const styles = StyleSheet.create({
   errorBtnText: { fontSize: 12, fontWeight: "800", color: "#FFFFFF" },
 
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
+  modalDismissArea: { flex: 1 },
+  notificationButton: { width: 36, height: 36, borderRadius: 11, borderWidth: 1, borderColor: "#E4E4E7", alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF" },
+  notificationIcon: { fontSize: 16 },
+  notificationBadge: { position: "absolute", top: -5, right: -5, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 3, alignItems: "center", justifyContent: "center", backgroundColor: "#DC2626" },
+  notificationBadgeText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900" },
+  toastBanner: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 12, marginTop: 8, borderRadius: 12, padding: 12, backgroundColor: OminoTheme.midnight },
+  toastTitle: { color: OminoTheme.lavender, fontSize: 12, fontWeight: "800" },
+  toastBody: { color: "#FFFFFF", fontSize: 11, marginTop: 2 },
+  toastClose: { color: "#FFFFFF", fontSize: 13, fontWeight: "800", padding: 4 },
+  notificationActions: { flexDirection: "row", alignItems: "center", gap: 12 },
+  notificationList: { maxHeight: 380, marginTop: 10 },
+  notificationError: { color: "#B42318", paddingVertical: 8, fontSize: 12 },
+  notificationEmpty: { color: OminoTheme.mutedSoft, paddingVertical: 24, textAlign: "center", fontSize: 12 },
+  notificationRow: { padding: 12, borderRadius: 12, borderWidth: 1, borderColor: "#E7ECF0", marginBottom: 8 },
+  notificationRowUnread: { backgroundColor: OminoTheme.primarySoft, borderColor: OminoTheme.primaryBorder },
+  notificationTitle: { fontSize: 13, fontWeight: "800", color: OminoTheme.ink },
+  notificationBody: { fontSize: 12, color: OminoTheme.mutedSoft, marginTop: 2 },
   modalSheet: {
     backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 20,
