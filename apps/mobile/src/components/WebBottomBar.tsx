@@ -31,7 +31,7 @@ export function WebBottomBar() {
 
   return (
     <SafeAreaView edges={["bottom"]} style={styles.wrap}>
-      {itemCount > 0 && (
+      {itemCount > 0 && pathname !== "/cart" && (
         <View style={styles.cartBarWrap}>
           <Pressable
             accessibilityRole="button"
