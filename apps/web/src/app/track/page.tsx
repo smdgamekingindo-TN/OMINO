@@ -7,6 +7,7 @@ import type { Order } from "@omino/shared";
 import { CartDrawer } from "@/components/CartDrawer";
 import { LiveOrderTracker } from "@/components/LiveOrderTracker";
 import { MobileBottomBar } from "@/components/MobileBottomBar";
+import { OminoLoader } from "@/components/OminoLoader";
 import { useOmino } from "@/components/OminoProvider";
 import { PincodeModal } from "@/components/PincodeModal";
 import { WebHeader } from "@/components/WebHeader";
@@ -16,8 +17,8 @@ export default function TrackOrderPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#F6F8FA] p-6">
-          <div className="mx-auto h-80 max-w-3xl animate-pulse rounded-2xl bg-zinc-200" />
+        <div className="flex min-h-screen items-center justify-center bg-[#F7F6FC]">
+          <OminoLoader label="Loading live tracking" />
         </div>
       }
     >
@@ -131,7 +132,9 @@ function TrackOrderContent() {
             </Link>
           </div>
         ) : loading ? (
-          <div className="h-80 animate-pulse rounded-2xl bg-zinc-200" />
+          <div className="rounded-2xl border border-[#E8E5F2] bg-white">
+            <OminoLoader label="Connecting to your delivery" />
+          </div>
         ) : error || !order ? (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center text-sm font-bold text-red-700">
             {error ?? "Order not found"}

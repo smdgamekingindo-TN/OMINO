@@ -846,8 +846,10 @@ export default function RiderPanelPage() {
           activeDeliveries.map((order) => {
             const c = order.tracking?.customerCoords;
             const navUrl = c
-              ? `https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lng}#map=16/${c.lat}/${c.lng}`
-              : "#";
+              ? `https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}`
+              : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                  `${order.address.line1}, ${order.address.landmark ? `${order.address.landmark}, ` : ""}${order.address.city} ${order.address.pincode}`,
+                )}`;
             return (
               <div
                 key={order.id}

@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { formatInr } from "@omino/shared";
+import { AuthHero, PasswordStrength, SuccessCheck } from "./AuthBits";
 import { LiveOrderTracker } from "./LiveOrderTracker";
 import { useOmino } from "./OminoProvider";
+import { OtpInput } from "./OtpInput";
 
 export function OrdersModal({
   open,
@@ -56,6 +58,22 @@ export function OrdersModal({
   const [migrationDevOtp, setMigrationDevOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [errNonce, setErrNonce] = useState(0);
+  const [forgotSent, setForgotSent] = useState(false);
+  const [devOtp, setDevOtp] = useState("");
+  const [celebrate, setCelebrate] = useState(false);
+
+  function showCelebration() {
+    setCelebrate(true);
+    setTimeout(() => setCelebrate(false), 1400);
+  }
+
+  function switchMode(next: typeof authMode) {
+    setAuthMode(next);
+    setErr(null);
+    setOtp("");
+    if (next !== "forgot") setForgotSent(false);
+  }
 
   useEffect(() => {
     if (initialOrderId) setSelectedId(initialOrderId);
@@ -99,26 +117,32 @@ export function OrdersModal({
     try {
       if (authMode === "register") {
         const result = await register(email.trim(), password, fullName.trim() || undefined);
-        setOtp(result.devOtp ?? "");
+        setDevOtp(result.devOtp ?? "");
+        setOtp("");
         setAuthMode("verify");
       } else if (authMode === "legacy-phone") {
         const result = await legacyRequestPhoneOtp(legacyPhone.trim());
-        setOtp(result.devOtp ?? "");
+        setDevOtp(result.devOtp ?? "");
+        setOtp("");
         setAuthMode("legacy-verify");
       } else if (authMode === "legacy-verify") {
         await legacyVerifyPhoneOtp(legacyPhone.trim(), otp.trim());
         setOtp("");
+        showCelebration();
       } else if (authMode === "forgot") {
         await forgotPassword(email.trim());
-        setErr("If that account exists, password reset instructions will be sent.");
+        setForgotSent(true);
       } else if (authMode === "verify") {
         await verifyEmailOtp(email.trim(), otp.trim());
         setOtp("");
+        showCelebration();
       } else {
         await login(email.trim(), password);
+        showCelebration();
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Authentication failed");
+      setErrNonce((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -126,18 +150,29 @@ export function OrdersModal({
 
   return (
     <div className="omino-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]">
-      <div className="omino-modal-in flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
-          <div>
-            <h2 className="text-lg font-bold text-zinc-900">
-              {user ? "Account & Orders" : "Login to OMINO"}
-            </h2>
-            {user && (
-              <p className="text-xs text-zinc-500">Signed in as {user.email ?? user.phone}</p>
-            )}
+      <div className="omino-modal-in relative flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+        {celebrate && (
+          <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-white/85 backdrop-blur-sm">
+            <div className="omino-success-pop flex flex-col items-center">
+              <span className="relative flex h-16 w-16 items-center justify-center">
+                <span className="omino-burst absolute inset-0 rounded-full bg-[#6554D9]/40" />
+                <span className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[#6554D9] shadow-lg">
+                  <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path className="omino-check-path" d="M5 12.5l4.5 4.5L19 7.5" />
+                  </svg>
+                </span>
+              </span>
+              <p className="mt-2 text-sm font-black text-[#19172B]">You are signed in!</p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            {user && (
+        )}
+        {user ? (
+          <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+            <div>
+              <h2 className="text-lg font-bold text-zinc-900">Account &amp; Orders</h2>
+              <p className="text-xs text-zinc-500">Signed in as {user.email ?? user.phone}</p>
+            </div>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={logout}
@@ -145,18 +180,35 @@ export function OrdersModal({
               >
                 Logout
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg px-2.5 py-1 text-sm font-bold text-zinc-500 hover:bg-zinc-100"
-            >
-              ✕
-            </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg px-2.5 py-1 text-sm font-bold text-zinc-500 hover:bg-zinc-100"
+              >
+                ✕
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="relative">
+            <AuthHero
+              mode={authMode}
+              compact={authMode === "verify" || authMode === "legacy-verify" || authMode === "forgot"}
+              right={
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close login"
+                  className="rounded-full bg-white/20 px-2.5 py-1 text-sm font-bold text-white backdrop-blur-sm transition hover:bg-white/30"
+                >
+                  ✕
+                </button>
+              }
+            />
+          </div>
+        )}
 
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className={`flex-1 overflow-y-auto omino-scroll-thin ${user ? "p-6" : "p-5 sm:p-6"}`}>
           {user && !user.email && (
             <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
               <h3 className="text-sm font-bold text-zinc-900">Secure your existing account</h3>
@@ -187,22 +239,189 @@ export function OrdersModal({
 
           {!user ? (
             <div className="space-y-4">
-              <p className="text-sm text-zinc-600">
-                Sign in or create an account with your email to view orders and saved addresses.
-              </p>
-              <form onSubmit={handleAuth} className="space-y-3">
-                {authMode === "register" && <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name (optional)" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
-                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" autoComplete="email" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />
-                {authMode !== "verify" && authMode !== "forgot" && !authMode.startsWith("legacy-") && <input type="password" required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
-                {authMode === "verify" && <input inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
-                <button type="submit" disabled={busy || !email.trim() || (authMode === "verify" ? otp.length !== 6 : authMode === "forgot" ? false : !password)} className="w-full rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
-                  {busy ? "Please wait..." : authMode === "legacy-phone" ? "Send SMS / WhatsApp OTP" : authMode === "legacy-verify" ? "Verify existing account" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}
+              {(authMode === "login" || authMode === "register") && (
+                <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F4F2FC] p-1 text-xs font-extrabold">
+                  {(["login", "register"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => switchMode(m)}
+                      className={`rounded-xl py-2 transition-all duration-200 ${
+                        authMode === m
+                          ? "bg-white text-[#6554D9] shadow-sm"
+                          : "text-[#706D83] hover:text-[#19172B]"
+                      }`}
+                    >
+                      {m === "login" ? "Login" : "Create account"}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {authMode === "forgot" ? (
+                forgotSent ? (
+                  <div className="omino-fade-up space-y-3 text-center">
+                    <SuccessCheck
+                      tone="violet"
+                      title="Reset link sent"
+                      message={`If ${email.trim() || "that email"} has an OMINO account, a password reset link is on its way.`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => switchMode("login")}
+                      className="w-full rounded-xl bg-[#6554D9] px-5 py-2.5 text-sm font-extrabold text-white shadow-[0_10px_24px_rgba(101,84,217,.35)] transition hover:bg-[#5141C5]"
+                    >
+                      Back to login
+                    </button>
+                  </div>
+                ) : (
+                  <form key="forgot" onSubmit={handleAuth} className="omino-fade-up space-y-3">
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Email address"
+                      autoComplete="email"
+                      className="omino-auth-input"
+                    />
+                    {err && (
+                      <p key={errNonce} role="alert" className="omino-shake rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-600">
+                        {err}
+                      </p>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={busy || !email.trim()}
+                      className="w-full rounded-xl bg-gradient-to-r from-[#6554D9] to-[#7A6BE6] px-5 py-3 text-sm font-extrabold text-white shadow-[0_10px_24px_rgba(101,84,217,.35)] transition hover:brightness-105 disabled:opacity-50"
+                    >
+                      {busy ? "Sending..." : "Send reset link"}
+                    </button>
+                    <button type="button" onClick={() => switchMode("login")} className="w-full text-center text-xs font-bold text-[#6554D9] hover:underline">
+                      ← Back to login
+                    </button>
+                  </form>
+                )
+              ) : authMode === "verify" || authMode === "legacy-verify" ? (
+                <form key={authMode} onSubmit={handleAuth} className="omino-fade-up space-y-4">
+                  <p className="text-center text-xs text-[#706D83]">
+                    Code sent to <b className="text-[#19172B]">{authMode === "verify" ? email.trim() : legacyPhone ? `+91 ${legacyPhone}` : "your mobile"}</b>
+                  </p>
+                  <OtpInput value={otp} onChange={setOtp} disabled={busy} invalid={!!err} />
+                  {otp.length === 6 && !busy && (
+                    <p className="text-center text-[11px] font-bold text-emerald-600">Code ready · tap Verify to continue</p>
+                  )}
+                  {err && (
+                    <p key={errNonce} role="alert" className="omino-shake rounded-xl bg-red-50 px-3 py-2 text-center text-xs font-semibold text-red-600">
+                      {err}
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={busy || otp.length !== 6}
+                    className="w-full rounded-xl bg-gradient-to-r from-[#6554D9] to-[#7A6BE6] px-5 py-3 text-sm font-extrabold text-white shadow-[0_10px_24px_rgba(101,84,217,.35)] transition hover:brightness-105 disabled:opacity-50"
+                  >
+                    {busy ? "Verifying..." : authMode === "verify" ? "Verify email" : "Verify existing account"}
+                  </button>
+                  <button type="button" onClick={() => switchMode(authMode === "verify" ? "register" : "legacy-phone")} className="w-full text-center text-xs font-bold text-[#6554D9] hover:underline">
+                    ← Back
+                  </button>
+                </form>
+              ) : (
+                <form key={authMode} onSubmit={handleAuth} className="omino-fade-up space-y-3">
+                  {authMode === "register" && (
+                    <input
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Your name (optional)"
+                      autoComplete="name"
+                      className="omino-auth-input"
+                    />
+                  )}
+                  {authMode === "legacy-phone" ? (
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={legacyPhone}
+                      onChange={(e) => setLegacyPhone(e.target.value.replace(/\D/g, ""))}
+                      placeholder="Existing 10-digit mobile number"
+                      autoComplete="tel"
+                      className="omino-auth-input"
+                    />
+                  ) : (
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Email address"
+                      autoComplete="email"
+                      className="omino-auth-input"
+                    />
+                  )}
+                  {authMode !== "legacy-phone" && (
+                    <input
+                      type="password"
+                      required
+                      minLength={authMode === "register" ? 10 : 1}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"}
+                      autoComplete={authMode === "register" ? "new-password" : "current-password"}
+                      className="omino-auth-input"
+                    />
+                  )}
+                  {authMode === "register" && <PasswordStrength password={password} />}
+                  {err && (
+                    <p key={errNonce} role="alert" className="omino-shake rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-600">
+                      {err}
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={busy || (authMode === "legacy-phone" ? legacyPhone.length !== 10 : authMode === "register" ? !email.trim() || !password : !email.trim() || !password)}
+                    className="w-full rounded-xl bg-gradient-to-r from-[#6554D9] to-[#7A6BE6] px-5 py-3 text-sm font-extrabold text-white shadow-[0_10px_24px_rgba(101,84,217,.35)] transition hover:brightness-105 active:scale-[.985] disabled:opacity-50"
+                  >
+                    {busy
+                      ? "Please wait..."
+                      : authMode === "legacy-phone"
+                        ? "Send SMS / WhatsApp OTP"
+                        : authMode === "register"
+                          ? "Create account"
+                          : "Login"}
+                  </button>
+                </form>
+              )}
+
+              {(authMode === "login" || authMode === "register") && (
+                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs font-bold text-[#6554D9]">
+                  {authMode === "login" ? (
+                    <>
+                      <button type="button" onClick={() => switchMode("forgot")} className="hover:underline">
+                        Forgot password?
+                      </button>
+                      <span className="text-[#D7D1EE]">·</span>
+                      <button type="button" onClick={() => switchMode("legacy-phone")} className="hover:underline">
+                        Existing customer? Phone OTP
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={() => switchMode("login")} className="hover:underline">
+                      Already have an account? Login
+                    </button>
+                  )}
+                </div>
+              )}
+              {devOtp && (authMode === "verify" || authMode === "legacy-verify") && (
+                <button
+                  type="button"
+                  onClick={() => setOtp(devOtp)}
+                  className="mx-auto block rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-800"
+                >
+                  Development OTP: {devOtp} · tap to autofill
                 </button>
-              </form>
-              <div className="flex gap-4 text-xs font-semibold text-emerald-700">
-                {authMode === "login" ? <><button type="button" onClick={() => setAuthMode("register")}>Create account</button><button type="button" onClick={() => setAuthMode("forgot")}>Forgot password?</button><button type="button" onClick={() => setAuthMode("legacy-phone")}>Existing customer? Phone OTP</button></> : authMode === "register" || authMode === "forgot" || authMode.startsWith("legacy-") ? <button type="button" onClick={() => setAuthMode("login")}>Back to login</button> : <button type="button" onClick={() => setAuthMode("register")}>Back</button>}
-              </div>
-              {err && <p className="text-xs font-medium text-red-600">{err}</p>}
+              )}
             </div>
           ) : orders.length === 0 ? (
             <div className="space-y-4">

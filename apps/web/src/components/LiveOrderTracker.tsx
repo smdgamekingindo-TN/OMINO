@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { formatInr, type Order, type OrderStatus } from "@omino/shared";
 import { api } from "@/lib/api";
+import { DeliveryMap } from "./DeliveryMap";
 
 const STATUS_STEPS: { id: OrderStatus; label: string }[] = [
   { id: "placed", label: "Order placed" },
@@ -27,7 +28,6 @@ export function LiveOrderTracker({
   reordering?: boolean;
   cancelling?: boolean;
 }) {
-  const [mapMode, setMapMode] = useState<"route" | "osm">("osm");
   const [rating, setRating] = useState<number>(0);
   const [copiedLink, setCopiedLink] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
@@ -44,16 +44,7 @@ export function LiveOrderTracker({
     ? 0
     : order.tracking?.progressPercent ?? (activeIdx + 1) * 25;
   const rider = order.tracking?.rider;
-  const riderCoords = order.tracking?.riderCoords ?? {
-    lat: 12.9352,
-    lng: 77.6245,
-  };
-
-  const osmUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${
-    riderCoords.lng - 0.015
-  }%2C${riderCoords.lat - 0.012}%2C${riderCoords.lng + 0.015}%2C${
-    riderCoords.lat + 0.012
-  }&layer=mapnik&marker=${riderCoords.lat}%2C${riderCoords.lng}`;
+  const riderCoords = order.tracking?.riderCoords ?? null;
 
   function handleDownloadReceipt() {
     const lines = [
@@ -150,127 +141,33 @@ export function LiveOrderTracker({
           </div>
         </div>
 
-        {/* Map Mode Switcher */}
-        <div className="mt-4 flex items-center justify-between gap-2">
-          <div className="text-[11px] font-bold text-[#525C6A]">
-            GPS: {riderCoords.lat.toFixed(4)}° N, {riderCoords.lng.toFixed(4)}° E
-          </div>
-          <div className="inline-flex rounded-lg border border-[#E7ECF0] bg-white p-0.5 text-[11px] font-bold">
-            <button
-              type="button"
-              onClick={() => setMapMode("osm")}
-              className={`rounded-md px-2.5 py-1 transition ${
-                mapMode === "osm"
-                  ? "bg-[#0C831F] text-white"
-                  : "text-[#525C6A] hover:bg-zinc-50"
-              }`}
-            >
-              🗺️ Live Map
-            </button>
-            <button
-              type="button"
-              onClick={() => setMapMode("route")}
-              className={`rounded-md px-2.5 py-1 transition ${
-                mapMode === "route"
-                  ? "bg-[#0C831F] text-white"
-                  : "text-[#525C6A] hover:bg-zinc-50"
-              }`}
-            >
-              🛵 Route
-            </button>
+        {/* Live delivery map */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#525C6A]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#6554D9]" />
+            {riderCoords
+              ? `Rider GPS: ${riderCoords.lat.toFixed(4)}° N, ${riderCoords.lng.toFixed(4)}° E`
+              : "Live rider GPS starts when the rider shares location"}
+          </span>
+          <span className="rounded-full bg-[#EFEDFF] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#6554D9]">
+            {order.status === "delivered" ? "Completed" : `ETA ${order.etaMinutes} min`}
+          </span>
+        </div>
+        <div className="mt-2">
+          <DeliveryMap order={order} />
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-semibold text-[#706D83]">
+            <span>🏪 {order.tracking?.storeName ?? "OMINO Store"}</span>
+            <span>
+              📍 {order.address.label} ({order.address.pincode})
+            </span>
           </div>
         </div>
-
-        {mapMode === "osm" ? (
-          <div className="relative mt-2 overflow-hidden rounded-xl border border-[#E7ECF0] bg-zinc-100">
-            <iframe
-              title={`Live map for order ${order.id}`}
-              src={osmUrl}
-              className="h-52 w-full border-0"
-              loading="lazy"
-            />
-            <div className="flex items-center justify-between bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-[#525C6A]">
-              <span>🏪 {order.tracking?.storeName ?? "OMINO Store"}</span>
-              <span>
-                📍 {order.address.label} ({order.address.pincode})
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="relative mt-2 overflow-hidden rounded-xl border border-[#E7ECF0] bg-[#F1F5F9] p-4">
-            <div
-              className="pointer-events-none absolute inset-0 opacity-40"
-              style={{
-                backgroundImage:
-                  "linear-gradient(to right, #cbd5e1 1px, transparent 1px), linear-gradient(to bottom, #cbd5e1 1px, transparent 1px)",
-                backgroundSize: "24px 24px",
-              }}
-            />
-
-            <div className="relative z-10 flex items-center justify-between text-[11px] font-bold text-[#14181F]">
-              <span className="rounded-lg bg-white px-2 py-1 shadow-xs">
-                🏪 {order.tracking?.storeName ?? "OMINO Store"}
-              </span>
-              <span className="rounded-lg bg-white px-2 py-1 shadow-xs">
-                📍 {order.address.label} ({order.address.pincode})
-              </span>
-            </div>
-
-            <div className="relative z-10 mt-6 mb-2 h-2 rounded-full bg-zinc-200/90">
-              <div
-                className="h-full rounded-full bg-[#0C831F] transition-all duration-700 ease-out"
-                style={{ width: `${progress}%` }}
-              />
-              <div
-                className="absolute -top-4 -translate-x-1/2 transition-all duration-700 ease-out"
-                style={{ left: `${Math.min(96, Math.max(6, progress))}%` }}
-              >
-                <div className="relative flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#0C831F] bg-white text-lg shadow-md">
-                  {order.status === "out_for_delivery" && (
-                    <span className="absolute inset-0 animate-ping rounded-full bg-[#0C831F]/30" />
-                  )}
-                  <span>{order.status === "delivered" ? "📦" : "🛵"}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* 4-Step Timeline */}
         <div className="mt-4 grid grid-cols-4 gap-2">
           {STATUS_STEPS.map((step, idx) => {
             const done = idx <= activeIdx;
-            function handleDownloadReceipt() {
-    const lines = [
-      "OMINO QUICK-COMMERCE RECEIPT",
-      `Order ID: ${order.id}`,
-      `Date: ${new Date(order.createdAt).toLocaleString()}`,
-      `Status: ${order.status.toUpperCase()}`,
-      `Payment: ${order.paymentMethod.toUpperCase()} (${order.paymentStatus.toUpperCase()})`,
-      `Address: ${order.address.label} - ${order.address.line1}, ${order.address.pincode}`,
-      "",
-      "ITEMS:",
-      ...order.items.map(
-        (i) =>
-          `- ${i.name} (${i.unit}) x${i.quantity} = ${formatInr(i.pricePaise * i.quantity)}`,
-      ),
-      "",
-      `Items Total: ${formatInr(order.bill.itemTotalPaise)}`,
-      `Delivery Fee: ${formatInr(order.bill.deliveryFeePaise)}`,
-      `Handling Fee: ${formatInr(order.bill.handlingFeePaise)}`,
-      `Small Cart Fee: ${formatInr(order.bill.smallCartFeePaise)}`,
-      `Grand Total: ${formatInr(order.bill.grandTotalPaise)}`,
-    ];
-    const blob = new Blob([lines.join("\n")], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `omino-receipt-${order.id.slice(0, 8)}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  return (
+            return (
               <div key={step.id} className="space-y-1">
                 <div
                   className={`h-1.5 rounded-full transition-colors ${

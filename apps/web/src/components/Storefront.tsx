@@ -15,6 +15,7 @@ import { discountPercent, formatInr, type Category, type Product } from "@omino/
 import { api } from "@/lib/api";
 import { CartDrawer } from "./CartDrawer";
 import { MobileBottomBar } from "./MobileBottomBar";
+import { OminoLoader } from "./OminoLoader";
 import { useOmino } from "./OminoProvider";
 import { OrdersModal } from "./OrdersModal";
 import { PincodeModal } from "./PincodeModal";
@@ -260,13 +261,15 @@ export function Storefront() {
         )}
 
         {loading ? (
-          <div className="omino-stagger grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-6">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-56 animate-pulse rounded-xl bg-zinc-100"
-              />
-            ))}
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-[#E8E5F2] bg-white">
+              <OminoLoader compact label="Filling the shelves for you" />
+            </div>
+            <div className="omino-stagger grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-6">
+              {Array.from({ length: 12 }).map((_, i) => (
+                <div key={i} className="omino-skeleton h-56 rounded-2xl" />
+              ))}
+            </div>
           </div>
         ) : error ? (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center">
@@ -421,10 +424,7 @@ export function Storefront() {
                 {categoryLoading ? (
                   <div className="omino-stagger grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                     {Array.from({ length: 10 }).map((_, i) => (
-                      <div
-                        key={i}
-                        className="h-56 animate-pulse rounded-xl bg-zinc-100"
-                      />
+                      <div key={i} className="omino-skeleton h-56 rounded-2xl" />
                     ))}
                   </div>
                 ) : (
