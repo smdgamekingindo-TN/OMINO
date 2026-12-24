@@ -35,6 +35,7 @@ import {
   users,
 } from "./db/schema";
 import app from "./index";
+import { connectionSettings } from "./db/connection";
 import { hashPassword, hashValue } from "./lib/crypto";
 import { statusFromAge, trackingFromOrder } from "./lib/status";
 
@@ -170,6 +171,29 @@ after(async () => {
     // Never leave postgres-js sockets open when cleanup itself fails.
     await sql.end({ timeout: 5 });
   }
+});
+
+describe("security defaults", () => {
+  it("requires verified database TLS in production and on Neon", () => {
+    const settings = connectionSettings("postgres://db.example/omino?sslmode=disable&ssl=false", true);
+    assert.equal(settings.ssl?.rejectUnauthorized, true);
+    assert.equal(settings.ssl?.servername, "db.example");
+    assert.equal(new URL(settings.url).search, "");
+    assert.equal(connectionSettings("postgres://example.neon.tech/db", false).ssl?.rejectUnauthorized, true);
+    assert.equal(connectionSettings("postgres://localhost/db", false).ssl, undefined);
+    assert.throws(() => connectionSettings(undefined, true));
+  });
+
+  it("rejects oversized login requests and prevents caching the response", async () => {
+    const body = "x".repeat(65537);
+    const response = await app.request("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Content-Length": String(body.length) },
+      body,
+    });
+    assert.equal(response.status, 413);
+    assert.match(response.headers.get("Cache-Control") ?? "", /no-store/);
+  });
 });
 
 describe("pricing & status helpers", () => {

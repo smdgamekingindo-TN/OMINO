@@ -5,7 +5,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { logger } from "hono/logger";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import {
@@ -127,9 +127,15 @@ type Variables = {
 
 const app = new Hono<{ Variables: Variables }>();
 
-// Morgan-style request logging for Hono: method, path, status, and duration.
-// Hono is not Express, so its native logger middleware is the compatible choice.
-app.use("*", logger((message) => console.info(`[api] ${message}`)));
+// Route patterns keep account identifiers and query strings out of access logs.
+app.use("*", async (c, next) => {
+  const started = Date.now();
+  await next();
+  if (!c.res.headers.has("Cache-Control") || c.res.headers.has("X-Cart-Id")) {
+    c.header("Cache-Control", "private, no-store");
+  }
+  console.info("[api]", c.req.method, c.req.matchedRoutes.at(-1)?.path ?? "*", c.res.status, Date.now() - started);
+});
 
 // Native Capacitor apps use localhost as their WebView origin.
 const allowedOrigins = new Set([
@@ -235,6 +241,20 @@ function safeKeyMatch(provided: string | undefined, expected: string | undefined
 }
 
 const resourceId = z.string().uuid();
+const authBodyLimit = bodyLimit({
+  maxSize: 64 * 1024,
+  onError: c => c.json({ error: "Request body too large" }, 413),
+});
+const generalBodyLimit = bodyLimit({
+  maxSize: 16 * 1024 * 1024,
+  onError: c => c.json({ error: "Request body too large" }, 413),
+});
+app.use("*", (c, next) =>
+  /^\/(?:auth|(?:admin|merchant|rider)\/auth)\//.test(c.req.path)
+    ? authBodyLimit(c, next)
+    : generalBodyLimit(c, next),
+);
+
 const cartEndpoints = new Set([
   "/cart", "/cart/quote", "/orders", "/auth/login", "/auth/email/otp/verify", "/auth/otp/verify",
 ]);
@@ -476,12 +496,10 @@ app.onError((error, c) => {
   }
   const status = "status" in error && typeof error.status === "number" ? error.status : 500;
   if (status >= 500) {
-    // Keep the client response generic, but retain the actual failure in the
-    // API host logs so production 500s can be traced to their route and cause.
-    console.error("[api] Unhandled request error", {
+    console.error("[api] Request failed", {
       method: c.req.method,
-      path: c.req.path,
-      error: error instanceof Error ? error.stack ?? error.message : String(error),
+      route: c.req.routePath,
+      status,
     });
   }
   const message =
@@ -569,8 +587,7 @@ app.post("/auth/register", async (c) => {
     try {
       await sendVerificationOtp(body.email, code);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "Unknown email provider error";
-      console.error(`[email] Registration verification delivery failed: ${reason}`);
+      console.error("[email] Registration verification delivery failed");
       await db.delete(emailChallenges).where(eq(emailChallenges.email, body.email));
       await db.delete(users).where(eq(users.email, body.email));
       return c.json({ error: "Email delivery is temporarily unavailable. Please try again later." }, 503);
@@ -1651,7 +1668,7 @@ app.post("/orders", async (c) => {
       sendFcmToActor("merchant", merchantId, "New OMINO order", "A new customer order is waiting in your store.", { type: "order", orderId, url: "/" })
     ));
     await sendFcmToAllAdmins("New customer order", `A new OMINO order #${orderId.slice(0, 8)} has been placed.`, { type: "order", orderId })
-      .catch((error) => console.warn("[fcm] admin order alert failed", error));
+      .catch(() => console.warn("[fcm] admin order alert failed"));
   });
 
   return c.json({ order: await serializeOrder(orderId) });
@@ -2661,6 +2678,7 @@ app.post("/merchant/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`merchant-login:${ip}`, 10, 60_000);
   const body = merchantLoginSchema.parse(await c.req.json().catch(() => ({})));
+  checkRateLimit("merchant-login-account:" + hashValue(body.email.trim().toLowerCase()), 8, 15 * 60_000);
   const [merchant] = await db.select().from(merchants).where(eq(merchants.email, body.email)).limit(1);
   if (!merchant || !merchant.isActive || !merchant.passwordHash ||
       !(await verifyPassword(body.password, merchant.passwordHash))) {
@@ -2819,9 +2837,9 @@ app.patch("/merchant/orders/:id/complete", async (c) => {
               body: "A customer order is ready for pickup. Open your OMINO Rider app.",
               url: "/",
               tag: `omino-order-${orderId}`,
-            }).catch((error) => console.warn("[web-push] automatic rider assignment alert failed", error));
+            }).catch(() => console.warn("[web-push] automatic rider assignment alert failed"));
             await sendFcmToActor("rider", candidate.id, "New delivery assigned", "A customer order is ready for pickup. Open your OMINO Rider app.", { type: "order", orderId, url: "/" })
-              .catch((error) => console.warn("[fcm] automatic rider assignment alert failed", error));
+              .catch(() => console.warn("[fcm] automatic rider assignment alert failed"));
             break;
           }
         }
@@ -2902,7 +2920,7 @@ async function sendFcmToActor(actorType: "client" | "admin" | "rider" | "merchan
     try {
       const sent = await sendFirebasePush({ token, title, body, data });
       if (!sent) await db.delete(fcmDevices).where(eq(fcmDevices.token, token));
-    } catch (error) { console.error("[fcm] delivery failed:", error); }
+    } catch (error) { console.error("[fcm] delivery failed:"); }
   }));
 }
 
@@ -3013,6 +3031,7 @@ app.post("/rider/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`rider-login:${ip}`, 10, 60_000);
   const body = riderLoginSchema.parse(await c.req.json().catch(() => ({})));
+  checkRateLimit("rider-login-account:" + hashValue(body.email.trim().toLowerCase()), 8, 15 * 60_000);
   const [rider] = await db.select().from(riders).where(eq(riders.email, body.email)).limit(1);
   if (!rider || !rider.isActive || !rider.passwordHash || !(await verifyPassword(body.password, rider.passwordHash))) return c.json({ error: "Invalid email or password" }, 401);
   const token = randomToken();
@@ -3087,9 +3106,9 @@ app.get("/rider/orders", async (c) => {
           body: "A customer order is ready for pickup. Open your OMINO Rider app.",
           url: "/",
           tag: `omino-order-${waitingOrder.id}`,
-        }).catch((error) => console.warn("[web-push] rider claim alert failed", error));
+        }).catch(() => console.warn("[web-push] rider claim alert failed"));
         await sendFcmToActor("rider", rider.id, "New delivery assigned", "A customer order is ready for pickup. Open your OMINO Rider app.", { type: "order", orderId: waitingOrder.id, url: "/" })
-          .catch((error) => console.warn("[fcm] rider claim alert failed", error));
+          .catch(() => console.warn("[fcm] rider claim alert failed"));
       }
     }
   }
@@ -3569,7 +3588,7 @@ app.post("/requests", async (c) => {
       });
     }
     await sendFcmToAllAdmins("New custom request", `A customer submitted a custom request in ${body.pincode}.`, { type: "custom_request" })
-      .catch((error) => console.warn("[fcm] admin custom-request alert failed", error));
+      .catch(() => console.warn("[fcm] admin custom-request alert failed"));
     if (nearbyRiders.length > 0) {
       const riderRecipients = await db.select({ id: riders.id }).from(riders)
         .where(and(
@@ -3717,7 +3736,7 @@ app.get("/requests/:id/messages/:messageId/media", async (c) => {
       "X-Content-Type-Options": "nosniff",
     } });
   } catch (error) {
-    console.error("[chat-media] customer download failed", error);
+    console.error("[chat-media] customer download failed");
     return c.json({ error: "Chat media could not be loaded" }, 502);
   }
 });
@@ -3748,7 +3767,7 @@ app.post("/requests/:id/messages/media", async (c) => {
   try {
     mediaFileId = await uploadChatMedia(fileName, mimeType, new Uint8Array(await file.arrayBuffer()));
   } catch (error) {
-    console.error("[chat-media] customer upload failed", error);
+    console.error("[chat-media] customer upload failed");
     return c.json({ error: "Could not upload media. Try again." }, 502);
   }
   const [created] = await db.insert(customRequestMessages).values({
@@ -3759,8 +3778,8 @@ app.post("/requests/:id/messages/media", async (c) => {
   const [assignedRider] = await db.select({ id: riders.id })
     .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
   if (assignedRider) {
-    await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a message about their custom request.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
-    await sendFcmToActor("rider", assignedRider.id, "New customer message", "A customer sent you a message about their custom request.", { type: "chat", requestId, url: "/" }).catch((error) => console.warn("[fcm] rider chat alert failed", error));
+    await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a message about their custom request.", url: "/", tag: "omino-rider-chat" }).catch(() => console.warn("[web-push] rider chat alert failed"));
+    await sendFcmToActor("rider", assignedRider.id, "New customer message", "A customer sent you a message about their custom request.", { type: "chat", requestId, url: "/" }).catch(() => console.warn("[fcm] rider chat alert failed"));
   }
   return c.json({ message: serializeChatMessage(created, new URL(c.req.url).origin, "customer") }, 201);
 });
@@ -3783,8 +3802,8 @@ app.post("/requests/:id/messages", async (c) => {
   const [assignedRider] = await db.select({ id: riders.id })
     .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
   if (assignedRider) {
-    await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a photo or voice message.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
-    await sendFcmToActor("rider", assignedRider.id, "New customer message", "A customer sent you a photo or voice message.", { type: "chat", requestId, url: "/" }).catch((error) => console.warn("[fcm] rider chat alert failed", error));
+    await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a photo or voice message.", url: "/", tag: "omino-rider-chat" }).catch(() => console.warn("[web-push] rider chat alert failed"));
+    await sendFcmToActor("rider", assignedRider.id, "New customer message", "A customer sent you a photo or voice message.", { type: "chat", requestId, url: "/" }).catch(() => console.warn("[fcm] rider chat alert failed"));
   }
   return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
 });
@@ -3832,7 +3851,7 @@ app.get("/rider/requests/:id/messages/:messageId/media", async (c) => {
       "X-Content-Type-Options": "nosniff",
     } });
   } catch (error) {
-    console.error("[chat-media] rider download failed", error);
+    console.error("[chat-media] rider download failed");
     return c.json({ error: "Chat media could not be loaded" }, 502);
   }
 });
@@ -3861,7 +3880,7 @@ app.post("/rider/requests/:id/messages/media", async (c) => {
   try {
     mediaFileId = await uploadChatMedia(fileName, mimeType, new Uint8Array(await file.arrayBuffer()));
   } catch (error) {
-    console.error("[chat-media] rider upload failed", error);
+    console.error("[chat-media] rider upload failed");
     return c.json({ error: "Could not upload media. Try again." }, 502);
   }
   const [created] = await db.insert(customRequestMessages).values({
@@ -4060,8 +4079,8 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
     return c.json({ error: "Order changed while assigning rider. Refresh and try again." }, 409);
   }
   if (body.riderId) {
-    await sendPushToActor("rider", body.riderId, { title: "New delivery assigned", body: "A delivery is waiting in your Rider app.", url: "/", tag: "omino-new-delivery" }).catch((error) => console.warn("[web-push] rider assignment alert failed", error));
-    await sendFcmToActor("rider", body.riderId, "New delivery assigned", "A delivery is waiting in your Rider app.", { type: "order", orderId, url: "/" }).catch((error) => console.warn("[fcm] rider assignment alert failed", error));
+    await sendPushToActor("rider", body.riderId, { title: "New delivery assigned", body: "A delivery is waiting in your Rider app.", url: "/", tag: "omino-new-delivery" }).catch(() => console.warn("[web-push] rider assignment alert failed"));
+    await sendFcmToActor("rider", body.riderId, "New delivery assigned", "A delivery is waiting in your Rider app.", { type: "order", orderId, url: "/" }).catch(() => console.warn("[fcm] rider assignment alert failed"));
   }
 
   return c.json({ order: await serializeOrder(orderId) });
@@ -4099,7 +4118,7 @@ if (process.env.NODE_ENV !== "test") {
         console.log(`OMINO API listening on http://0.0.0.0:${port} (LAN access enabled)`);
       });
     } catch (error) {
-      console.error("Failed to initialize OMINO service areas:", error);
+      console.error("Failed to initialize OMINO service areas:");
       process.exitCode = 1;
     }
   })();

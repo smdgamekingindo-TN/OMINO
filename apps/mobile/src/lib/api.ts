@@ -2,6 +2,9 @@ import { Platform } from "react-native";
 import { createApiClient } from "@omino/shared";
 // Keep Expo native builds on the deployed API unless explicitly overridden for development.
 const configuredApiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://omino-api-prod.onrender.com";
+if (!__DEV__ && !/^https:\/\//i.test(configuredApiUrl)) {
+  throw new Error("Release builds require a secure OMINO API URL");
+}
 export const API_URL = configuredApiUrl.endsWith("/") ? configuredApiUrl.slice(0, -1) : configuredApiUrl;
 const memoryStore = new Map<string, string>();
 let initialization: Promise<void> | null = null;

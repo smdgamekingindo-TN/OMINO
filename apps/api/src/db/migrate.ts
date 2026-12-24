@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
-import postgres from "postgres";
+import { connectDatabase } from "./connection";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   throw new Error("DATABASE_URL is required to apply database migrations");
 }
 
-const client = postgres(databaseUrl, { max: 1 });
+const client = connectDatabase(databaseUrl, 1);
 try {
   const [schema] = await client`SELECT to_regclass('public.riders') IS NOT NULL AS installed`;
   const files = [

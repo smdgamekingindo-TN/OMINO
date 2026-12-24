@@ -2,6 +2,9 @@ import { createApiClient } from "@omino/shared";
 
 // Browser traffic uses the same-origin proxy. Static Android builds call the API directly.
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "/api";
+if (process.env.NODE_ENV === "production" && !/^(?:https:\/\/|\/(?![\/\\]))/i.test(API_URL)) {
+  throw new Error("A secure or same-origin API URL is required");
+}
 const TOKEN_KEY = "omino_token";
 const CART_ID_KEY = "omino_cart_id";
 const PINCODE_KEY = "omino_pincode";
