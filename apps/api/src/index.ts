@@ -1,4 +1,4 @@
-import { pricingConfigHistory } from "./db/schema";
+import { checkoutPricingEvents, pricingConfigHistory } from "./db/schema";
 import { hashPartnerPassword } from "./lib/crypto";
 import { z } from "zod";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -103,7 +103,7 @@ import {
   productsForCategory,
   searchProducts,
 } from "./lib/catalog";
-import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
+import { checkoutPricing, clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
 import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
 import { sendEmail, sendVerificationOtp, sendPasswordReset } from "./lib/email";
 import { isFirebaseMessagingConfigured, sendFirebasePush } from "./lib/firebase-messaging";
@@ -1470,7 +1470,7 @@ async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null 
     pricing,
   );
 
-  if (couponCode && bill.discountPaise === 0) {
+  if (couponCode && !bill.couponCode) {
     const normalizedCode = couponCode.trim().toUpperCase();
     const [dynCoupon] = await db
       .select()
@@ -1524,8 +1524,8 @@ app.post("/cart/quote", async (c) => {
     tipPaise: z.number().int().min(0).max(100000).default(0),
   }).parse(await c.req.json());
   const cart = await readCart(c.get("cartId"));
-  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, input.couponCode, input.tipPaise, Boolean(c.get("user")?.hasOminoPass));
-  return c.json({ bill });
+  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, input.couponCode, input.tipPaise, Boolean(c.get("user")?.hasOminoPass), cart.bill.pricing);
+  return c.json({ bill: { ...bill, pricing: cart.bill.pricing } });
 });
 
 app.post("/orders", async (c) => {
@@ -1551,7 +1551,7 @@ app.post("/orders", async (c) => {
   const cart = await readCart(c.get("cartId"));
   if (!cart.items.length) return c.json({ error: "Cart is empty" }, 400);
 
-  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass);
+  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass, cart.bill.pricing);
   if (body.expectedTotalPaise !== undefined && body.expectedTotalPaise !== bill.grandTotalPaise) {
     return c.json({ error: "Your total changed. Review the updated bill before placing your order." }, 409);
   }
@@ -1564,6 +1564,7 @@ app.post("/orders", async (c) => {
       throw Object.assign(new Error("This cart has already been checked out"), { status: 409 });
     }
     const cartChanged =
+      JSON.stringify(lockedCart.bill.pricing) !== JSON.stringify(cart.bill.pricing) ||
       lockedCart.items.length !== cart.items.length ||
       lockedCart.items.some((item) => {
         const previous = cart.items.find((entry) => entry.product.id === item.product.id);
@@ -3214,8 +3215,35 @@ const pricingConfigInput = z.object({
 app.get("/admin/pricing", async (c) => {
   await requireAdmin(c);
   const history = await db.select().from(pricingConfigHistory).orderBy(desc(pricingConfigHistory.createdAt), desc(pricingConfigHistory.id)).limit(30);
-  return c.json({ configuration: history[0] ?? { deliveryFeePaise: 2500, handlingFeePaise: 600, smallCartFeePaise: 2000, freeDeliveryThresholdPaise: 19900, smallCartThresholdPaise: 9900 }, history, checkoutEnabled: false });
+  const active = await checkoutPricing();
+  const events = await db.select().from(checkoutPricingEvents).orderBy(desc(checkoutPricingEvents.id)).limit(2);
+  return c.json({ configuration: history[0] ?? active.pricing, history, active, events, checkoutEnabled: active.id !== null });
 });
+app.post("/admin/pricing/activate", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "Authenticated admin account required" }, 403);
+  const input = z.object({
+    configurationId: z.string().uuid().nullable(),
+    version: z.number().int().nonnegative(),
+  }).strict().parse(await c.req.json());
+  const result = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('omino.checkout.pricing'))`);
+    const active = await checkoutPricing(tx);
+    if (active.version !== input.version) return null;
+    if (active.id === input.configurationId) return active;
+    if (input.configurationId) {
+      const [row] = await tx.select().from(pricingConfigHistory)
+        .where(eq(pricingConfigHistory.id, input.configurationId)).limit(1);
+      if (!row) return null;
+      pricingConfigInput.strip().parse(row);
+    }
+    await tx.insert(checkoutPricingEvents).values({ configurationId: input.configurationId, changedBy: admin.email });
+    return checkoutPricing(tx);
+  });
+  if (!result) return c.json({ error: "Pricing changed or draft unavailable. Reload pricing." }, 409);
+  return c.json({ active: result, checkoutEnabled: result.id !== null });
+});
+
 app.post("/admin/pricing/preview", async (c) => {
   await requireAdmin(c);
   const input = z.object({
@@ -3227,7 +3255,7 @@ app.post("/admin/pricing/preview", async (c) => {
   const [configuration] = await db.select().from(pricingConfigHistory)
     .orderBy(desc(pricingConfigHistory.createdAt), desc(pricingConfigHistory.id)).limit(1);
   const bill = await quoteOrderBill(input.itemTotalPaise, input.couponCode, input.tipPaise, input.hasOminoPass, configuration);
-  return c.json({ bill, configurationId: configuration?.id ?? null, checkoutEnabled: false });
+  return c.json({ bill, configurationId: configuration?.id ?? null, checkoutEnabled: (await checkoutPricing()).id !== null });
 });
 
 app.put("/admin/pricing", async (c) => {
@@ -3235,7 +3263,7 @@ app.put("/admin/pricing", async (c) => {
   if (!admin) return c.json({ error: "Authenticated admin account required to change pricing" }, 403);
   const input = pricingConfigInput.parse(await c.req.json());
   const [configuration] = await db.insert(pricingConfigHistory).values({ ...input, changedBy: admin.email }).returning();
-  return c.json({ configuration, checkoutEnabled: false });
+  return c.json({ configuration, checkoutEnabled: (await checkoutPricing()).id !== null });
 });
 
 app.get("/admin/coupons", async (c) => {

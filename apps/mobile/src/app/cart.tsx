@@ -1,7 +1,7 @@
 import { Artwork, Icon } from "@/components/Artwork";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import * as Location from "expo-location";
+import { detectAddress } from "../lib/detectAddress";
 import {
   Pressable,
   ScrollView,
@@ -99,10 +99,9 @@ export default function CartScreen() {
     });
     return () => { cancelled = true; };
   }, [quoteKey, quoteRetry, couponCode, tipPaise, cart]);
-  const remaining = Math.max(
-    0,
-    FREE_DELIVERY_THRESHOLD_PAISE - rawItemTotal,
-  );
+  const threshold = bill?.pricing?.freeDeliveryThresholdPaise ?? FREE_DELIVERY_THRESHOLD_PAISE;
+  const standardDelivery = bill?.pricing?.deliveryFeePaise ?? DELIVERY_FEE_PAISE;
+  const remaining = bill?.deliveryFeePaise === 0 ? 0 : Math.max(0, threshold - rawItemTotal);
   const mrpSavingsPaise = items.reduce(
     (sum, i) =>
       sum + Math.max(0, i.product.mrpPaise - i.product.pricePaise) * i.quantity,
@@ -126,25 +125,19 @@ export default function CartScreen() {
     setAddrError(null);
     setLocatingAddress(true);
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.status !== "granted") throw new Error("Location permission denied. Enter your address manually.");
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const [place] = await Location.reverseGeocodeAsync({ latitude: position.coords.latitude, longitude: position.coords.longitude });
-      if (!place) throw new Error("Could not read this location. Enter your address manually.");
-      const detectedPin = place.postalCode?.replace(/\D/g, "").slice(0, 6) ?? "";
-      const street = [place.name, place.street].filter((part, index, all) => part && all.indexOf(part) === index).join(", ");
-      setLine1(street || place.subregion || place.district || "");
-      setLine2([place.subregion, place.district].filter(Boolean).filter((part) => part !== street).join(", "));
-      setLandmark(place.name && place.name !== street ? place.name : "");
-      if (detectedPin.length === 6) {
-        setAddrPin(detectedPin);
-        const availability = await checkPincode(detectedPin);
-        setAddrCity(availability.city ?? place.city ?? place.district ?? "");
-        if (!availability.serviceable) setAddrError(availability.message || "OMINO is not serving this location yet.");
-      } else {
-        setAddrCity(place.city ?? place.district ?? "");
-        setAddrError("Location found, but no pincode was returned. Please enter it manually.");
+      const address = await detectAddress();
+      setLine1(address.line1);
+      setLine2(address.line2);
+      setAddrCity(address.city);
+      setAddrPin(address.pin);
+      setLandmark("");
+      if (!address.pin) {
+        setAddrError("Location found. Please enter the missing pincode.");
+        return;
       }
+      const availability = await checkPincode(address.pin);
+      if (!address.city && availability.city) setAddrCity(availability.city);
+      if (!availability.serviceable) setAddrError(availability.message || "OMINO is not serving this location yet.");
     } catch (e) {
       setAddrError(e instanceof Error ? e.message : "Unable to detect address.");
     } finally {
@@ -321,7 +314,7 @@ export default function CartScreen() {
             <View style={styles.promoBanner}>
               <View style={styles.headerRow}>
                 <Text style={[styles.promoText, { flex: 1 }]}>
-                  {remaining > 0
+                  {!bill ? "Confirming delivery fee…" : remaining > 0
                     ? `Add ${formatInr(remaining)} more for FREE delivery`
                     : <><Icon name="Gift" size={12} /> Yay! You get FREE delivery on this order</>}
                 </Text>
@@ -338,11 +331,7 @@ export default function CartScreen() {
                     {
                       width: `${Math.min(
                         100,
-                        Math.round(
-                          ((bill?.itemTotalPaise ?? 0) /
-                            FREE_DELIVERY_THRESHOLD_PAISE) *
-                            100,
-                        ),
+                        remaining === 0 ? 100 : Math.round(rawItemTotal * 100 / Math.max(1, threshold)),
                       )}%`,
                     },
                   ]}
@@ -456,7 +445,7 @@ export default function CartScreen() {
                     {bill.deliveryFeePaise === 0 ? (
                       <Text>
                         <Text style={styles.strike}>
-                          {formatInr(DELIVERY_FEE_PAISE)}{" "}
+                          {formatInr(standardDelivery)}{" "}
                         </Text>
                         <Text style={styles.freeTag}>FREE</Text>
                       </Text>

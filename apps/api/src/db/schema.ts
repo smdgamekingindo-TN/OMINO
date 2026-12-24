@@ -4,6 +4,7 @@ import {
   check,
   doublePrecision,
   integer,
+  serial,
   index,
   pgTable,
   text,
@@ -521,6 +522,13 @@ export const pricingConfigHistory = pgTable("pricing_config_history", {
   smallCartFeePaise: integer("small_cart_fee_paise").notNull(),
   freeDeliveryThresholdPaise: integer("free_delivery_threshold_paise").notNull(),
   smallCartThresholdPaise: integer("small_cart_threshold_paise").notNull(),
+  changedBy: text("changed_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const checkoutPricingEvents = pgTable("checkout_pricing_events", {
+  id: serial("id").primaryKey(),
+  configurationId: uuid("configuration_id").references(() => pricingConfigHistory.id),
   changedBy: text("changed_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

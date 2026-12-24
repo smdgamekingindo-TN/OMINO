@@ -142,10 +142,9 @@ export function CartDrawer({
     return () => { cancelled = true; };
   }, [open, items.length, quoteKey, couponCode, tipPaise]);
 
-  const remainingForFree = Math.max(
-    0,
-    FREE_DELIVERY_THRESHOLD_PAISE - rawItemTotal,
-  );
+  const threshold = bill?.pricing?.freeDeliveryThresholdPaise ?? FREE_DELIVERY_THRESHOLD_PAISE;
+  const standardDelivery = bill?.pricing?.deliveryFeePaise ?? DELIVERY_FEE_PAISE;
+  const remainingForFree = bill?.deliveryFeePaise === 0 ? 0 : Math.max(0, threshold - rawItemTotal);
   const mrpSavingsPaise = items.reduce(
     (sum, i) =>
       sum + Math.max(0, i.product.mrpPaise - i.product.pricePaise) * i.quantity,
@@ -362,7 +361,7 @@ export function CartDrawer({
               <div className="rounded-2xl border border-[#C6E9CE] bg-[#F1FBF3] px-4 py-3 text-xs font-medium text-[#0C831F]">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    {remainingForFree > 0 ? (
+                    {!bill ? "Confirming delivery fee…" : remainingForFree > 0 ? (
                       <>
                         Add items worth{" "}
                         <span className="font-extrabold">
@@ -387,11 +386,7 @@ export function CartDrawer({
                     style={{
                       width: `${Math.min(
                         100,
-                        Math.round(
-                          ((bill?.itemTotalPaise ?? 0) /
-                            FREE_DELIVERY_THRESHOLD_PAISE) *
-                            100,
-                        ),
+                        remainingForFree === 0 ? 100 : Math.round(rawItemTotal * 100 / Math.max(1, threshold)),
                       )}%`,
                     }}
                   />
@@ -655,7 +650,7 @@ export function CartDrawer({
                         {bill.deliveryFeePaise === 0 ? (
                           <span>
                             <span className="mr-1.5 text-zinc-400 line-through">
-                              {formatInr(DELIVERY_FEE_PAISE)}
+                              {formatInr(standardDelivery)}
                             </span>
                             <span className="font-extrabold text-[#2563EB]">
                               FREE

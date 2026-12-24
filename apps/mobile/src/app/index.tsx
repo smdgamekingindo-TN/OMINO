@@ -2,7 +2,7 @@ import { Artwork, Icon } from "@/components/Artwork";
 import { LoadingMark } from "@/components/Motion";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import * as Location from "expo-location";
+import { detectAddress } from "../lib/detectAddress";
 import {
   Alert,
   Linking,
@@ -84,6 +84,8 @@ export default function HomeScreen() {
   const [pincodeOpen, setPincodeOpen] = useState(false);
   const [pinInput, setPinInput] = useState(pincode);
   const [locating, setLocating] = useState(false);
+  const [detected, setDetected] = useState<Awaited<ReturnType<typeof detectAddress>> | null>(null);
+  const here = detected?.pin === pincode ? detected : null;
   const [locationMessage, setLocationMessage] = useState("");
 
   const [conciergeOpen, setConciergeOpen] = useState(false);
@@ -210,7 +212,8 @@ export default function HomeScreen() {
     }
   }
 
-  async function applyPincode(nextPin: string) {
+  async function applyPincode(nextPin: string, gps = false) {
+    if (!gps) setDetected(null);
     const clean = nextPin.replace(/\D/g, "").slice(0, 6);
     setPinInput(clean);
     if (clean.length !== 6) {
@@ -234,22 +237,14 @@ export default function HomeScreen() {
     setLocating(true);
     setLocationMessage("");
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.status !== "granted") {
-        setLocationMessage("Location permission denied. Enter your pincode manually.");
+      const address = await detectAddress();
+      setDetected(address);
+      setPinInput(address.pin);
+      if (!address.pin) {
+        setLocationMessage("Please enter the missing 6-digit pincode.");
         return;
       }
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const [place] = await Location.reverseGeocodeAsync({
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-      });
-      const detectedPin = place?.postalCode?.replace(/\D/g, "").slice(0, 6) ?? "";
-      if (detectedPin.length !== 6) {
-        setLocationMessage("Couldn't detect a 6-digit pincode. Please enter it manually.");
-        return;
-      }
-      await applyPincode(detectedPin);
+      await applyPincode(address.pin, true);
     } catch (err) {
       setLocationMessage(err instanceof Error ? err.message : "Unable to detect your location.");
     } finally {
@@ -274,9 +269,9 @@ export default function HomeScreen() {
           </View>
           <View style={styles.headerActions}>
             <Pressable onPress={() => setPincodeOpen(true)} style={styles.cityBtn}>
-              <Text style={styles.cityName}>{serviceability?.city ?? "Delivery location"}</Text>
+              <Text numberOfLines={1} style={styles.cityName}>{here?.city || serviceability?.city || "Delivery location"}</Text>
               <Text style={styles.citySub} numberOfLines={1}>
-                {pincode} · {home?.storeName ?? "OMINO"}
+                {here?.line1 || home?.storeName || "OMINO"} · {pincode}
               </Text>
             </Pressable>
             <Pressable onPress={() => setNotifOpen(true)} style={styles.notificationButton} accessibilityRole="button" accessibilityLabel="Notifications">
@@ -729,7 +724,7 @@ export default function HomeScreen() {
               </Pressable>
             </View>
             <View style={styles.pinInfoBox}>
-              <Text style={styles.pinInfoCity}>{serviceability?.city ?? "Delivery location"}</Text>
+              <Text style={styles.pinInfoCity}>{here?.city || serviceability?.city || "Delivery location"}</Text>
               <Text style={styles.pinInfoPin}>{pincode}</Text>
               <Text style={styles.pinInfoText}>
                 {serviceability?.serviceable
@@ -742,6 +737,7 @@ export default function HomeScreen() {
                 {locating ? "Detecting your location…" : "◎ Use my current location"}
               </Text>
             </Pressable>
+            {detected && <Text style={styles.pinInfoText}>{detected.details}</Text>}
             {!!locationMessage && <Text style={styles.locationMessage}>{locationMessage}</Text>}
             <View style={styles.pinRow}>
               <TextInput
@@ -859,7 +855,7 @@ const styles = StyleSheet.create({
   logoMarkText: { color: "#FFFFFF", fontSize: 17, fontWeight: "900" },
   brandName: { fontSize: 20, fontWeight: "900", letterSpacing: -0.5, color: OminoTheme.primary },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 },
-  cityBtn: { alignItems: "flex-end" },
+  cityBtn: { maxWidth: "48%", alignItems: "flex-end" },
   cityName: { fontSize: 12, fontWeight: "800", color: OminoTheme.title },
   citySub: { fontSize: 10, color: "#666666", maxWidth: 120 },
   loginBtn: {

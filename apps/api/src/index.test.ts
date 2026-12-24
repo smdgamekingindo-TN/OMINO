@@ -6,6 +6,8 @@ import { db, sql } from "./db/client";
 import {
   addresses,
   adminAccounts,
+  checkoutPricingEvents,
+  pricingConfigHistory,
   categories,
   banners,
   partnerApplications,
@@ -674,16 +676,27 @@ describe("OMINO API endpoints", () => {
       Authorization: `Bearer ${session.token}`,
       "X-Cart-Id": session.cart.id,
     };
+    const quoted = await app.request("/cart/quote", {
+      method: "POST", headers: checkoutHeaders, body: "{}",
+    });
+    assert.equal(quoted.status, 200);
+    const { bill: confirmed } = await quoted.json() as { bill: { grandTotalPaise: number } };
+    assert.ok(confirmed.grandTotalPaise > 0);
+    const staleOrder = await app.request("/orders", {
+      method: "POST", headers: checkoutHeaders,
+      body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise + 1 }),
+    });
+    assert.equal(staleOrder.status, 409);
     const checkoutResponses = await Promise.all([
       app.request("/orders", {
         method: "POST",
         headers: checkoutHeaders,
-        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
+        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise }),
       }),
       app.request("/orders", {
         method: "POST",
         headers: checkoutHeaders,
-        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
+        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise }),
       }),
     ]);
     const successfulCheckouts = checkoutResponses.filter((response) => response.status === 200);
@@ -1803,6 +1816,40 @@ describe("OMINO API endpoints", () => {
       admin: { email: string };
     };
     assert.equal(loginBody.admin.email, adminEmail);
+
+    const pricingHeaders = { "Content-Type": "application/json", Authorization: "Bearer " + loginBody.token };
+    const activePrices = async () => {
+      const response = await app.request("/admin/pricing", { headers: pricingHeaders });
+      assert.equal(response.status, 200);
+      return (await response.json() as { active: { id: string | null; version: number } }).active;
+    };
+    const beforePricing = await activePrices();
+    try {
+      const saved = await app.request("/admin/pricing", {
+        method: "PUT", headers: pricingHeaders,
+        body: JSON.stringify({ deliveryFeePaise: 1200, handlingFeePaise: 300, smallCartFeePaise: 400,
+          freeDeliveryThresholdPaise: 30000, smallCartThresholdPaise: 5000 }),
+      });
+      assert.equal(saved.status, 200);
+      const draft = (await saved.json() as { configuration: { id: string } }).configuration;
+      assert.deepEqual(await activePrices(), beforePricing);
+      const activate = (configurationId: string | null, version: number) =>
+        app.request("/admin/pricing/activate", {
+          method: "POST", headers: pricingHeaders, body: JSON.stringify({ configurationId, version }),
+        });
+      assert.equal((await activate(draft.id, beforePricing.version)).status, 200);
+      const live = await activePrices();
+      assert.equal(live.id, draft.id);
+      assert.equal((await activate(beforePricing.id, beforePricing.version)).status, 409);
+      const liveQuote = await app.request("/cart/quote", { method: "POST", headers: checkoutHeaders, body: "{}" });
+      assert.equal(liveQuote.status, 200);
+      assert.equal((await liveQuote.json() as { bill: { pricing: { deliveryFeePaise: number } } }).bill.pricing.deliveryFeePaise, 1200);
+      assert.equal((await activate(beforePricing.id, live.version)).status, 200);
+      assert.equal((await activePrices()).id, beforePricing.id);
+    } finally {
+      await db.delete(checkoutPricingEvents).where(eq(checkoutPricingEvents.changedBy, adminEmail));
+      await db.delete(pricingConfigHistory).where(eq(pricingConfigHistory.changedBy, adminEmail));
+    }
 
     const bearerOverview = await app.request("/admin/overview", {
       headers: { Authorization: `Bearer ${loginBody.token}` },

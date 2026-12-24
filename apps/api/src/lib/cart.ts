@@ -1,7 +1,7 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { calculateBill, type Cart } from "@omino/shared";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { DEFAULT_PRICING_CONFIG, calculateBill, type Cart } from "@omino/shared";
 import { db } from "../db/client";
-import { cartItems, carts, products } from "../db/schema";
+import { checkoutPricingEvents, pricingConfigHistory, cartItems, carts, products } from "../db/schema";
 import { getProduct, listProducts } from "./catalog";
 
 export async function ensureCart(cartId?: string | null, userId?: string | null) {
@@ -24,8 +24,29 @@ export async function ensureCart(cartId?: string | null, userId?: string | null)
   return created.id;
 }
 
+export async function checkoutPricing(executor: Pick<typeof db, "select"> = db) {
+  const [event] = await executor.select({
+    version: checkoutPricingEvents.id,
+    config: pricingConfigHistory,
+  }).from(checkoutPricingEvents)
+    .leftJoin(pricingConfigHistory, eq(pricingConfigHistory.id, checkoutPricingEvents.configurationId))
+    .orderBy(desc(checkoutPricingEvents.id)).limit(1);
+  const row = event?.config;
+  const pricing = row ? {
+    deliveryFeePaise: row.deliveryFeePaise,
+    handlingFeePaise: row.handlingFeePaise,
+    smallCartFeePaise: row.smallCartFeePaise,
+    freeDeliveryThresholdPaise: row.freeDeliveryThresholdPaise,
+    smallCartThresholdPaise: row.smallCartThresholdPaise,
+  } : DEFAULT_PRICING_CONFIG;
+  return { version: event?.version ?? 0, id: row?.id ?? null, pricing };
+}
+
 export async function readCart(cartId: string, executor: Pick<typeof db, "select"> = db): Promise<Cart> {
-  const rows = await executor.select().from(cartItems).where(eq(cartItems.cartId, cartId));
+  const [rows, { pricing }] = await Promise.all([
+    executor.select().from(cartItems).where(eq(cartItems.cartId, cartId)),
+    checkoutPricing(executor),
+  ]);
   const catalog = rows.length
     ? await listProducts(inArray(products.id, rows.map(row => row.productId)), executor)
     : [];
@@ -45,7 +66,7 @@ export async function readCart(cartId: string, executor: Pick<typeof db, "select
     id: cartId,
     items,
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
-    bill: calculateBill(itemTotalPaise),
+    bill: { ...calculateBill(itemTotalPaise, null, 0, false, pricing), pricing },
   };
 }
 

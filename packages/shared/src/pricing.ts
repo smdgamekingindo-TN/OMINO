@@ -43,12 +43,13 @@ export const AVAILABLE_COUPONS: CouponDef[] = [
   {
     code: "FREEDEL",
     label: "Free Delivery",
-    description: "Waives ₹25 delivery fee on orders ₹99+",
+    description: "Waives the delivery fee on orders ₹99+",
     minOrderPaise: 9900,
   },
 ];
 
 export type Bill = {
+  pricing?: Readonly<PricingConfig>;
   itemTotalPaise: number;
   deliveryFeePaise: number;
   handlingFeePaise: number;

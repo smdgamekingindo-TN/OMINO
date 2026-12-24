@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import {
+  type PricingConfig,
+  type Bill,
   discountPercent,
   formatInr,
   type PartnerApplication,
@@ -1582,6 +1584,7 @@ export default function AdminPage() {
           </section>
         ) : null}
 
+        {tab === "coupons" && <CheckoutPricing request={adminFetch} />}
         {tab === "coupons" && (
           <section className="space-y-4">
             <form
@@ -2167,3 +2170,101 @@ export default function AdminPage() {
   );
 }
 
+
+
+const priceFields = [
+  ["deliveryFeePaise", "Delivery"],
+  ["handlingFeePaise", "Handling"],
+  ["smallCartFeePaise", "Small cart fee"],
+  ["freeDeliveryThresholdPaise", "Free delivery from"],
+  ["smallCartThresholdPaise", "Small cart below"],
+] as const;
+
+type PricingState = {
+  active: { id: string | null; version: number; pricing: PricingConfig };
+  events: { configurationId: string | null }[];
+  history: (PricingConfig & { id: string; changedBy: string; createdAt: string })[];
+};
+
+function CheckoutPricing({ request }: { request: <T>(path: string, init?: RequestInit) => Promise<T> }) {
+  const [data, setData] = useState<PricingState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const load = useCallback(async () => {
+    setData(await request<PricingState>("/admin/pricing"));
+  }, [request]);
+  useEffect(() => { void load().catch(() => setMessage("Could not load pricing.")); }, [load]);
+
+  async function run(task: () => Promise<string>) {
+    setBusy(true);
+    setMessage("");
+    try { setMessage(await task()); }
+    catch (err) { setMessage(err instanceof Error ? err.message : "Pricing request failed."); }
+    finally { setBusy(false); }
+  }
+
+  const draft = data?.history[0];
+  const previous = data?.events[1]?.configurationId ?? null;
+  function activate(configurationId: string | null, label: string) {
+    if (!data || !window.confirm(label + " for all new checkouts?")) return;
+    void run(async () => {
+      await request("/admin/pricing/activate", {
+        method: "POST", body: JSON.stringify({ configurationId, version: data.active.version }),
+      });
+      await load();
+      return "Checkout pricing updated.";
+    });
+  }
+
+  return (
+    <section className="mb-5 space-y-3 rounded-2xl bg-white p-5 text-sm">
+      <h2 className="font-bold">Checkout pricing</h2>
+      <button type="button" disabled={busy} onClick={() => void run(async () => { await load(); return "Pricing reloaded."; })}>Reload pricing</button>
+      <p role="status">{message}</p>
+      {data && <fieldset disabled={busy} className="space-y-4">
+        <p>Live · {data.active.id ? "Custom" : "Default"} · {priceFields.map(([key, name]) => name + " " + formatInr(data.active.pricing[key])).join(" · ")}</p>
+        <form key={draft?.id ?? "default"} className="flex flex-wrap items-end gap-3" onSubmit={event => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          const input = Object.fromEntries(priceFields.map(([key]) => [key, Math.round(Number(values.get(key)) * 100)]));
+          void run(async () => {
+            await request("/admin/pricing", { method: "PUT", body: JSON.stringify(input) });
+            await load();
+            return "Draft saved. Live prices are unchanged.";
+          });
+        }}>
+          {priceFields.map(([key, name]) => <label key={key}>{name} (₹)
+            <input className="block w-32 rounded border p-2" type="number" min="0" max={key.includes("Threshold") ? 100000 : 1000} required step="0.01" name={key} defaultValue={(draft ?? data.active.pricing)[key] / 100} />
+          </label>)}
+          <button className="rounded border p-2" type="submit">Save draft</button>
+        </form>
+        {draft && <p>Latest saved · {priceFields.map(([key, name]) => name + " " + formatInr(draft[key])).join(" · ")} · {draft.changedBy}</p>}
+        {draft && <form className="flex flex-wrap items-center gap-3" onSubmit={event => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          void run(async () => {
+            const result = await request<{ bill: Bill; configurationId: string }>("/admin/pricing/preview", {
+              method: "POST", body: JSON.stringify({
+                itemTotalPaise: Math.round(Number(values.get("subtotal")) * 100),
+                couponCode: values.get("coupon"), hasOminoPass: values.has("pass"),
+              }),
+            });
+            if (result.configurationId !== draft.id) return "Draft changed. Reload pricing.";
+            const b = result.bill;
+            return "Preview · Delivery " + formatInr(b.deliveryFeePaise) + " · Handling " + formatInr(b.handlingFeePaise) + " · Small cart " + formatInr(b.smallCartFeePaise) + " · Discount " + formatInr(b.discountPaise) + " · Total " + formatInr(b.grandTotalPaise);
+          });
+        }}>
+          <label>Subtotal ₹ <input className="w-24 border p-2" name="subtotal" type="number" required min="0" step="0.01" defaultValue="150" /></label>
+          <input className="border p-2" name="coupon" placeholder="Coupon code" maxLength={24} />
+          <label><input type="checkbox" name="pass" /> OMINO Pass</label>
+          <button className="rounded border p-2">Preview saved draft</button>
+        </form>}
+        <div className="flex flex-wrap gap-4">
+          {draft && draft.id !== data.active.id && <button className="rounded bg-green-700 p-2 text-white" type="button" onClick={() => activate(draft.id, "Activate the latest saved prices")}>Activate saved prices</button>}
+          {data.active.version > 0 && <button type="button" onClick={() => activate(previous, "Restore the previous prices")}>Roll back</button>}
+          {data.active.id && <button type="button" onClick={() => activate(null, "Restore default prices")}>Restore defaults</button>}
+        </div>
+      </fieldset>}
+    </section>
+  );
+}
