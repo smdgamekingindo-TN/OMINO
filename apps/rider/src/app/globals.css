@@ -2,13 +2,13 @@
 @source "../../../web/src/components/PartnerForm.tsx";
 
 @theme {
-  --color-canvas: #f7f6fc;
-  --color-ink: #19172b;
-  --color-muted: #59556e;
-  --color-iris: #5141c5;
-  --color-lavender: #efedff;
-  --color-divider: #e8e5f2;
-  --color-field: #847f99;
+  --color-canvas: #f5f8f3;
+  --color-ink: #14251a;
+  --color-muted: #526558;
+  --color-iris: #0d512a;
+  --color-lavender: #eaf5e8;
+  --color-divider: #dde7da;
+  --color-field: #687b6d;
 }
 
 @theme inline {
@@ -31,8 +31,8 @@ button:enabled { cursor: pointer; }
 button:disabled {
   cursor: not-allowed;
   opacity: 1;
-  background-color: #e8e5f2;
-  color: #514d66;
+  background-color: #dde7da;
+  color: #405748;
 }
 input { min-width: 0; }
 input.border, label.border:has(input) { border-color: var(--color-field); }
@@ -42,12 +42,12 @@ input::placeholder { color: var(--color-muted); opacity: 1; }
   outline-offset: 2px;
 }
 @media (hover: hover) {
-  button.bg-iris:enabled:hover { background-color: #4031a5; }
+  button.bg-iris:enabled:hover { background-color: #07391c; }
 }
 @media (max-width: 640px) {
   input { font-size: 16px; }
 }
-::selection { background: #d7d1ff; color: var(--color-ink); }
+::selection { background: #c9e2c4; color: var(--color-ink); }
 
 @keyframes ominoFadeUp {
   from {
@@ -142,9 +142,9 @@ input::placeholder { color: var(--color-muted); opacity: 1; }
 .omino-stagger > *:nth-child(3) { animation-delay: 90ms; }
 .omino-stagger > *:nth-child(4) { animation-delay: 135ms; }
 .omino-stagger > *:nth-child(5) { animation-delay: 180ms; }
-.omino-interactive-card { border-color: #e8e5f2; box-shadow: 0 3px 12px rgba(31,24,76,.045); }
+.omino-interactive-card { border-color: #dde7da; box-shadow: 0 3px 12px rgba(31,24,76,.045); }
 @media (hover:hover) and (pointer:fine) {
- .omino-interactive-card:hover { border-color: rgba(101,84,217,.32); box-shadow: 0 16px 34px rgba(81,65,197,.11); }
+ .omino-interactive-card:hover { border-color: rgba(23,107,56,.32); box-shadow: 0 16px 34px rgba(13,81,42,.11); }
 }
 
 @media (prefers-reduced-motion: reduce) {
