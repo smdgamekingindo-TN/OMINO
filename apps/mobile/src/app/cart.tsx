@@ -1,6 +1,6 @@
 import { Artwork, Icon } from "@/components/Artwork";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import * as Location from "expo-location";
 import {
   Pressable,
@@ -13,11 +13,12 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   AVAILABLE_COUPONS,
-  calculateBill,
   DELIVERY_FEE_PAISE,
   FREE_DELIVERY_THRESHOLD_PAISE,
   formatInr,
 } from "@omino/shared";
+import { api } from "@/lib/api";
+import type { Bill } from "@omino/shared";
 import { useOmino } from "@/context/OminoContext";
 
 export default function CartScreen() {
@@ -82,18 +83,22 @@ export default function CartScreen() {
 
   const items = cart?.items ?? [];
   const rawItemTotal = cart?.bill.itemTotalPaise ?? 0;
-  const bill = useMemo(
-    () =>
-      items.length > 0
-        ? calculateBill(
-            rawItemTotal,
-            couponCode,
-            tipPaise,
-            Boolean(user?.hasOminoPass),
-          )
-        : null,
-    [items.length, rawItemTotal, couponCode, tipPaise, user?.hasOminoPass],
-  );
+  const quoteKey = JSON.stringify([cart, couponCode, tipPaise, user?.id, user?.hasOminoPass]);
+  const [quote, setQuote] = useState<{ key: string; bill: Bill } | null>(null);
+  const [quoteError, setQuoteError] = useState("");
+  const [quoteRetry, setQuoteRetry] = useState(0);
+  const bill = quote?.key === quoteKey ? quote.bill : null;
+  useEffect(() => {
+    let cancelled = false;
+    setQuoteError("");
+    if (!cart?.items.length) return;
+    void api.quoteCart(couponCode, tipPaise).then(result => {
+      if (!cancelled) setQuote({ key: quoteKey, bill: result.bill });
+    }).catch(() => {
+      if (!cancelled) setQuoteError("Unable to confirm your bill. Please retry.");
+    });
+    return () => { cancelled = true; };
+  }, [quoteKey, quoteRetry, couponCode, tipPaise, cart]);
   const remaining = Math.max(
     0,
     FREE_DELIVERY_THRESHOLD_PAISE - rawItemTotal,
@@ -213,6 +218,7 @@ export default function CartScreen() {
   }
 
   async function handlePlaceOrder() {
+    if (!bill) { setOrderError("Wait for your confirmed bill before placing the order."); return; }
     if (!selectedAddressId) {
       setOrderError("Select or add a delivery address");
       return;
@@ -223,7 +229,7 @@ export default function CartScreen() {
       await placeOrder({
         addressId: selectedAddressId,
         paymentMethod: "cod",
-        couponCode: bill?.couponCode ?? undefined,
+        couponCode: couponCode ?? undefined,
         tipPaise,
       });
       setCouponCode(null);
@@ -248,6 +254,7 @@ export default function CartScreen() {
           )}
         </View>
 
+        {items.length > 0 && !bill && <View style={styles.card}><Text>{quoteError || "Confirming your bill…"}</Text>{!!quoteError && <Pressable onPress={() => setQuoteRetry(n => n + 1)}><Text style={styles.clearText}>Retry bill</Text></Pressable>}</View>}
         {cartActionError && <Text style={styles.errText}>{cartActionError}</Text>}
         {itemActionError && <Text style={styles.errText}>{itemActionError}</Text>}
 
@@ -604,7 +611,7 @@ export default function CartScreen() {
 
                 <Pressable
                   onPress={handlePlaceOrder}
-                  disabled={busy || !selectedAddressId}
+                  disabled={busy || !selectedAddressId || !bill || itemActionBusy}
                   style={styles.checkoutBtn}
                 >
                   <Text style={styles.checkoutText}>
