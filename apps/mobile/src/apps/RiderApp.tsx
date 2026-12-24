@@ -259,6 +259,7 @@ export default function RiderApp() {
   }
 
   const activeOrders = orders.filter(order => order.status !== "delivered" && order.status !== "cancelled");
+  const completedCount = orders.filter(order => order.status === "delivered").length;
   const activeDeliveryIds = activeOrders
     .filter(order => order.status === "out_for_delivery")
     .map(order => order.id)
@@ -348,11 +349,14 @@ export default function RiderApp() {
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar style="dark" />
-      <ScrollView key={activeTab} automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.toolbar}>
+      <View style={styles.header}>
           <Text style={styles.brand}>OMINO <Text style={styles.accent}>RIDER</Text></Text>
           <PartnerButton secondary={online} disabled={updating} onPress={toggleAvailability}
             label={updating ? "Updating…" : online ? "● Online" : "Offline · Go online"} />
+        </View>
+      <ScrollView key={activeTab} automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.stats}>
+          {[["Active tasks", String(activeOrders.length)], ["Completed", String(completedCount)], ["Est. payout", money(completedCount * 4000)]].map(([label, value]) => <View key={label} style={styles.stat}><Text style={styles.statLabel}>{label}</Text><Text style={styles.statValue}>{value}</Text></View>)}
         </View>
         {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
         <View style={styles.gpsPanel}>
@@ -361,7 +365,12 @@ export default function RiderApp() {
         </View>
         {activeTab === "account" ? (
           <View style={styles.order}>
-            <Text style={styles.heading}>{riderName}</Text>
+            <Text style={styles.heading}>Rider account</Text>
+            <Text style={styles.address}>{riderName}</Text>
+            <Text style={styles.address}>Availability · {online ? "Online" : "Offline"}</Text>
+            <Text style={styles.address}>GPS · {gpsPaused ?? gpsStatus}</Text>
+            <Text style={styles.address}>Estimated payout · {money(completedCount * 4000)}</Text>
+            <Text style={styles.muted}>Estimate at ₹40 per delivered order; not a verified settlement.</Text>
             <Text style={styles.address}>Active deliveries · {activeOrders.length}</Text>
             <Text style={styles.address}>Completed deliveries · {orders.filter(order => order.status === "delivered").length}</Text>
             <PartnerButton secondary label="Sign out" onPress={signOut} />
@@ -453,6 +462,11 @@ const styles = StyleSheet.create({
   accent: { color: "#A5D96B" },
   heading: { color: palette.ink, fontSize: 19, fontWeight: "800" },
   input: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: palette.field, borderRadius: 12, padding: 13, color: palette.ink },
+  header: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, padding: 12, backgroundColor: "#FFFFFF", borderBottomWidth: 1, borderBottomColor: palette.divider },
+  stats: { flexDirection: "row", gap: 8 },
+  stat: { flex: 1, minWidth: 0, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: palette.divider, borderRadius: 14, padding: 10, gap: 5 },
+  statLabel: { color: palette.muted, fontSize: 11, fontWeight: "700" },
+  statValue: { color: palette.iris, fontSize: 19, fontWeight: "900" },
   toolbar: { flexWrap: "wrap", flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   gpsPanel: { backgroundColor: palette.lavender, borderColor: "#C9E2C4", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
   gpsText: { color: palette.iris, fontSize: 14, fontWeight: "800" },
