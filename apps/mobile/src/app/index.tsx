@@ -288,7 +288,7 @@ export default function HomeScreen() {
               )}
             </Pressable>
             <Pressable onPress={() => router.push("/orders")} style={styles.loginBtn}>
-              <Text style={styles.loginBtnText} numberOfLines={1}>Login</Text>
+              <Text style={styles.loginBtnText} numberOfLines={1}>{user ? "Account" : "Login"}</Text>
             </Pressable>
           </View>
         </View>
