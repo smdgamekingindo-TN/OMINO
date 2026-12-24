@@ -38,6 +38,7 @@ export const cartItemInputSchema = z.object({
 });
 
 export const placeOrderSchema = z.object({
+  expectedTotalPaise: z.number().int().nonnegative().optional(),
   addressId: z.string().uuid(),
   paymentMethod: z.enum(["wallet", "cod", "razorpay"]),
   couponCode: z.string().trim().max(24).optional(),
