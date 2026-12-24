@@ -2,13 +2,14 @@
 @source "../../../web/src/components/PartnerForm.tsx";
 
 @theme {
-  --color-canvas: #f5f8f3;
-  --color-ink: #14251a;
-  --color-muted: #526558;
-  --color-iris: #0d512a;
-  --color-lavender: #eaf5e8;
-  --color-divider: #dde7da;
-  --color-field: #687b6d;
+  --color-canvas: #f9f6f2;
+  --color-ink: #071438;
+  --color-muted: #526078;
+  --color-iris: #a44405;
+  --color-lavender: #fff1e4;
+  --color-divider: #dce2ed;
+  --color-field: #8995a9;
+  --color-brand: #ff831c;
 }
 
 @theme inline {
@@ -31,8 +32,8 @@ button:enabled { cursor: pointer; }
 button:disabled {
   cursor: not-allowed;
   opacity: 1;
-  background-color: #dde7da;
-  color: #405748;
+  background-color: #dce2ed;
+  color: #435168;
 }
 input { min-width: 0; }
 input.border, label.border:has(input) { border-color: var(--color-field); }
@@ -42,12 +43,12 @@ input::placeholder { color: var(--color-muted); opacity: 1; }
   outline-offset: 2px;
 }
 @media (hover: hover) {
-  button.bg-iris:enabled:hover { background-color: #07391c; }
+  button.bg-iris:enabled:hover { background-color: #071438; }
 }
 @media (max-width: 640px) {
   input { font-size: 16px; }
 }
-::selection { background: #c9e2c4; color: var(--color-ink); }
+::selection { background: #fff1e4; color: var(--color-ink); }
 
 @keyframes ominoFadeUp {
   from {
@@ -142,11 +143,37 @@ input::placeholder { color: var(--color-muted); opacity: 1; }
 .omino-stagger > *:nth-child(3) { animation-delay: 90ms; }
 .omino-stagger > *:nth-child(4) { animation-delay: 135ms; }
 .omino-stagger > *:nth-child(5) { animation-delay: 180ms; }
-.omino-interactive-card { border-color: #dde7da; box-shadow: 0 3px 12px rgba(31,24,76,.045); }
+.omino-interactive-card { border-color: #dce2ed; box-shadow: 0 3px 12px rgba(31,24,76,.045); }
 @media (hover:hover) and (pointer:fine) {
- .omino-interactive-card:hover { border-color: rgba(23,107,56,.32); box-shadow: 0 16px 34px rgba(13,81,42,.11); }
+ .omino-interactive-card:hover { border-color: rgba(10,30,70,.32); box-shadow: 0 16px 34px rgba(10,30,70,.11); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.partner-auth {
+  background:
+    radial-gradient(ellipse at 85% 5%, #213564, transparent 50%),
+    linear-gradient(165deg, #040c2e 0 42%, var(--color-canvas) 42.1%);
+}
+.partner-panel {
+  border-top: 5px solid var(--color-brand);
+  box-shadow: 0 20px 56px rgba(4,12,46,.16);
+}
+.partner-panel input { border-color: #a7b2c3; }
+.partner-panel input:focus { border-color: var(--color-iris); outline: 3px solid var(--color-lavender); }
+.partner-panel button[type="submit"]:enabled,
+.partner-panel form button:not([type]):enabled { background: #06143c; color: white; }
+.partner-panel button[type="submit"]:enabled:hover,
+.partner-panel form button:not([type]):enabled:hover { background: var(--color-iris); }
+.partner-icon {
+  display: inline-block;
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 26%;
+  background: #040c2e url("/rider-192.png") center / 107% no-repeat;
+}
+header .partner-icon { width: 2.5rem; height: 2.5rem; }
+header.sticky { box-shadow: 0 2px 0 var(--color-brand); }

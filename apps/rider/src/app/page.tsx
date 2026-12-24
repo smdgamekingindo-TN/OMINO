@@ -612,18 +612,17 @@ export default function RiderPanelPage() {
 
   if (!savedToken) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
-        <div className="omino-fade-up w-full max-w-md rounded-3xl border border-divider bg-white p-5 shadow-xl sm:p-7">
-          <div className="flex items-center justify-between">
-            <span className="rounded-lg bg-iris px-2.5 py-1 text-base font-black text-white">
-              🛵 OMINO RIDER
-            </span>
-            <span className="rounded-full bg-lavender px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-iris">
-              Delivery App
-            </span>
+      <div className="partner-auth flex min-h-screen items-center justify-center bg-canvas p-4">
+        <div className="omino-fade-up partner-panel w-full max-w-md rounded-3xl border border-divider bg-white p-5 shadow-xl sm:p-7">
+          <div className="flex items-center gap-3">
+            <span className="partner-icon" aria-hidden="true" />
+            <div>
+              <p className="text-lg font-black tracking-tight">OMINO Rider</p>
+              <p className="text-xs font-bold uppercase tracking-widest text-iris">Delivery partner</p>
+            </div>
           </div>
-          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">Delivery Partner Login</h1>
-          <p className="mt-1 text-xs text-muted">Use your approved rider account.</p>
+          <h1 className="mt-7 text-3xl font-black tracking-tight">Sign in</h1>
+          <p className="mt-2 text-sm text-muted">Use your approved rider account.</p>
           <form onSubmit={(e) => { e.preventDefault(); void signIn(); }} className="mt-4 space-y-3">
             <input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Rider email address" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-ink focus:border-iris focus:outline-none" />
             <div className="relative flex gap-2">
@@ -649,9 +648,7 @@ export default function RiderPanelPage() {
       <header className="sticky top-0 z-30 border-b border-divider bg-white">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="rounded-xl bg-[#17152B] px-3 py-1.5 text-sm font-black tracking-tight text-white">
-              🛵 OMINO RIDER
-            </span>
+            <span className="flex items-center gap-2 text-sm font-black tracking-tight"><span className="partner-icon" aria-hidden="true" /> OMINO Rider</span>
             <button
               type="button"
               onClick={() => void toggleRiderAvailability()}
@@ -842,7 +839,7 @@ export default function RiderPanelPage() {
           <div className="h-48 animate-pulse rounded-2xl bg-zinc-200" />
         ) : activeDeliveries.length === 0 ? (
           <div className="rounded-2xl border border-divider bg-white p-10 text-center">
-            <div className="text-4xl">🛵</div>
+            <span className="partner-icon" aria-hidden="true" />
             <p className="mt-2 text-sm font-bold text-ink">
               No active deliveries right now
             </p>

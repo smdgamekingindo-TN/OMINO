@@ -1,0 +1,20 @@
+{
+  "name": "OMINO Rider",
+  "short_name": "OMINO Rider",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f9f6f2",
+  "theme_color": "#040c2e",
+  "icons": [
+    {
+      "src": "/rider-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "/rider-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ]
+}

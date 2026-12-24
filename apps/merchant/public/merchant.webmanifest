@@ -1,0 +1,20 @@
+{
+  "name": "OMINO Merchant",
+  "short_name": "OMINO Merchant",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f2f8f6",
+  "theme_color": "#040c2e",
+  "icons": [
+    {
+      "src": "/merchant-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "/merchant-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ]
+}

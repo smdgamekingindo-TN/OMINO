@@ -358,17 +358,20 @@ export default function MerchantPage() {
 
   if (!token) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-canvas p-4">
-        <section className="w-full max-w-md rounded-3xl border border-divider bg-white p-6 shadow-xl sm:p-8">
+      <main className="partner-auth flex min-h-screen items-center justify-center bg-canvas p-4">
+        <section className="partner-panel w-full max-w-md rounded-3xl border border-divider bg-white p-6 shadow-xl sm:p-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-lavender text-iris"><Store size={24} /></div>
-            <div><p className="text-xs font-black uppercase tracking-[0.18em] text-iris">OMINO</p><p className="text-lg font-extrabold">Merchant Portal</p></div>
+            <span className="partner-icon" aria-hidden="true" />
+            <div>
+              <p className="text-lg font-black tracking-tight">OMINO Merchant</p>
+              <p className="text-xs font-bold uppercase tracking-widest text-iris">Store partner</p>
+            </div>
           </div>
-          <h1 className="mt-8 text-2xl font-black tracking-tight">Store sign in</h1>
-          <p className="mt-2 text-sm leading-6 text-muted">Use your approved merchant account.</p>
+          <h1 className="mt-7 text-3xl font-black tracking-tight">Sign in</h1>
+          <p className="mt-2 text-sm text-muted">Use your approved merchant account.</p>
           <form onSubmit={signIn} className="mt-6 space-y-3">
-            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Email</span><input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="store@example.com" className="w-full rounded-xl border border-divider px-4 py-3 text-sm outline-none focus:border-iris" /></label>
-            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Password</span><div className="relative flex gap-2"><input required type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" className="min-w-0 flex-1 rounded-xl border border-divider px-4 py-3 text-sm outline-none focus:border-iris" /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-divider bg-white px-3 py-2 text-xs font-bold text-iris active:bg-lavender">{showPassword ? "Hide" : "Show"}</button></div></label>
+            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#34415a]">Email</span><input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="store@example.com" className="w-full rounded-xl border border-divider px-4 py-3 text-sm outline-none focus:border-iris" /></label>
+            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#34415a]">Password</span><div className="relative flex gap-2"><input required type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" className="min-w-0 flex-1 rounded-xl border border-divider px-4 py-3 text-sm outline-none focus:border-iris" /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-divider bg-white px-3 py-2 text-xs font-bold text-iris active:bg-lavender">{showPassword ? "Hide" : "Show"}</button></div></label>
             {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
             <button disabled={loginLoading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-iris px-4 py-3.5 text-sm font-extrabold text-white">{loginLoading ? <Loader2 className="animate-spin" size={17} /> : <Store size={17} />}{loginLoading ? "Signing in…" : "Sign in to store"}</button>
           </form>
@@ -389,11 +392,11 @@ export default function MerchantPage() {
       <header className="sticky top-0 z-30 border-b border-divider bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-lavender text-iris"><Store size={21} /></div>
+            <span className="partner-icon" aria-hidden="true" />
             <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-iris">OMINO MERCHANT</p><h1 className="truncate text-sm font-extrabold">{merchant?.name ?? "Store dashboard"}</h1></div>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => void enableAlerts()} aria-label="Order alerts" aria-pressed={alertsEnabled} className={`flex h-10 items-center justify-center gap-2 rounded-xl border px-3 text-[11px] font-extrabold ${alertsEnabled ? "border-[#C9C2FF] bg-lavender text-iris" : "border-divider bg-white text-iris"}`}>
+            <button type="button" onClick={() => void enableAlerts()} aria-label="Order alerts" aria-pressed={alertsEnabled} className={`flex h-10 items-center justify-center gap-2 rounded-xl border px-3 text-[11px] font-extrabold ${alertsEnabled ? "border-[#86d8b9] bg-lavender text-iris" : "border-divider bg-white text-iris"}`}>
               {alertsEnabled ? <BellRing size={16} /> : <Bell size={16} />}
               <span className="hidden sm:inline">{alertsEnabled ? "Alerts on" : "Enable alerts"}</span>
             </button>
@@ -418,13 +421,13 @@ export default function MerchantPage() {
                 {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search" className="rounded-lg p-1 text-muted"><X size={15} /></button>}
               </label>
               <div className="grid grid-cols-2 gap-2">
-                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted"><CalendarDays size={12} /> From</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} aria-label="Orders from date" className="w-full min-w-0 rounded-xl border border-divider px-2 py-2 text-xs text-[#454256] outline-none focus:border-iris" /></label>
-                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted"><CalendarDays size={12} /> To</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} aria-label="Orders to date" className="w-full min-w-0 rounded-xl border border-divider px-2 py-2 text-xs text-[#454256] outline-none focus:border-iris" /></label>
+                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted"><CalendarDays size={12} /> From</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} aria-label="Orders from date" className="w-full min-w-0 rounded-xl border border-divider px-2 py-2 text-xs text-[#34415a] outline-none focus:border-iris" /></label>
+                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted"><CalendarDays size={12} /> To</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} aria-label="Orders to date" className="w-full min-w-0 rounded-xl border border-divider px-2 py-2 text-xs text-[#34415a] outline-none focus:border-iris" /></label>
               </div>
               {hasOrderFilters && <div className="flex items-center justify-between gap-2"><p className="text-[10px] font-semibold text-muted">{visibleOrders.length} matching {visibleOrders.length === 1 ? "order" : "orders"}</p><button type="button" onClick={clearOrderFilters} className="text-[10px] font-extrabold text-iris">Clear filters</button></div>}
             </section>
             {loading && orders.length === 0 ? <div className="h-36 animate-pulse rounded-2xl bg-zinc-200" /> : visibleOrders.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#D9D5E8] bg-white px-6 py-12 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-lavender text-iris">{filter === "pending" ? <Clock3 size={23} /> : <CheckCircle2 size={23} />}</div><h3 className="mt-3 text-sm font-extrabold">{hasOrderFilters ? "No matching orders" : filter === "pending" ? "No pending orders" : "No completed orders yet"}</h3><p className="mt-1 text-xs text-muted">{hasOrderFilters ? "Try another search or date range." : filter === "pending" ? "New orders for your store will appear here." : "Orders you mark ready will appear here."}</p></div>
+              <div className="rounded-2xl border border-dashed border-[#dce2ed] bg-white px-6 py-12 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-lavender text-iris">{filter === "pending" ? <Clock3 size={23} /> : <CheckCircle2 size={23} />}</div><h3 className="mt-3 text-sm font-extrabold">{hasOrderFilters ? "No matching orders" : filter === "pending" ? "No pending orders" : "No completed orders yet"}</h3><p className="mt-1 text-xs text-muted">{hasOrderFilters ? "Try another search or date range." : filter === "pending" ? "New orders for your store will appear here." : "Orders you mark ready will appear here."}</p></div>
             ) : (
               <div className="space-y-3">
                 {visibleOrders.map((order) => (
@@ -437,13 +440,13 @@ export default function MerchantPage() {
                       </div>
                     </div>
                     <div className="rounded-xl bg-canvas p-3">
-                      {order.items.map((item) => <div key={item.productId} className="flex items-center justify-between gap-3 py-1.5 text-xs"><div className="min-w-0"><p className="truncate font-bold text-[#29263B]">{item.emoji} {item.name}</p><p className="mt-0.5 text-[10px] text-muted">{item.unit} · Qty {item.quantity}</p></div><p className="shrink-0 font-extrabold tabular-nums">{formatInr(item.pricePaise * item.quantity)}</p></div>)}
+                      {order.items.map((item) => <div key={item.productId} className="flex items-center justify-between gap-3 py-1.5 text-xs"><div className="min-w-0"><p className="truncate font-bold text-[#071438]">{item.emoji} {item.name}</p><p className="mt-0.5 text-[10px] text-muted">{item.unit} · Qty {item.quantity}</p></div><p className="shrink-0 font-extrabold tabular-nums">{formatInr(item.pricePaise * item.quantity)}</p></div>)}
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="rounded-xl border border-divider p-3"><p className="text-[10px] font-bold uppercase text-muted">Your portion</p><p className="mt-1 text-sm font-black tabular-nums">{formatInr(order.merchantSubtotalPaise)}</p></div>
                       <div className="rounded-xl border border-divider p-3"><p className="text-[10px] font-bold uppercase text-muted">Payment</p><p className="mt-1 text-sm font-black uppercase">{order.paymentMethod}</p></div>
                     </div>
-                    <div className="space-y-1.5 text-xs text-[#555267]">
+                    <div className="space-y-1.5 text-xs text-[#526078]">
                       <p className="flex items-center gap-2 font-bold"><UserRound size={14} className="text-iris" />{order.customerName || "OMINO customer"}</p>
                       {order.customerPhone && <a href={`tel:${order.customerPhone}`} className="flex items-center gap-2 font-semibold text-iris"><Phone size={14} />{order.customerPhone}</a>}
                       {order.address && <p className="flex items-start gap-2"><MapPin size={14} className="mt-0.5 shrink-0 text-iris" /><span>{order.address.label}: {order.address.line1}{order.address.line2 ? `, ${order.address.line2}` : ""}{order.address.landmark ? `, ${order.address.landmark}` : ""}, {order.address.city} - {order.address.pincode}</span></p>}

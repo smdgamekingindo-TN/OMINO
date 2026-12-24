@@ -13,8 +13,16 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const viewport = { themeColor: "#040c2e" };
+
 export const metadata: Metadata = {
   title: "OMINO Rider Delivery App",
+  applicationName: "OMINO Rider",
+  manifest: "/rider.webmanifest",
+  icons: {
+    icon: [{ url: "/rider-48.png", sizes: "48x48", type: "image/png" }],
+    apple: "/rider-180.png",
+  },
   description: "Delivery Partner Dispatch & Live GPS Console for OMINO",
 };
 

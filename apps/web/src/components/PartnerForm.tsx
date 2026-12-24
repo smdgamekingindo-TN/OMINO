@@ -12,12 +12,13 @@ export function PartnerForm({ role, base }: {
   const [submitted, setSubmitted] = useState(false);
 
   return (
-    <main className="min-h-screen bg-canvas px-4 py-6 text-ink sm:py-12">
-      <section className="mx-auto w-full max-w-md rounded-3xl border border-divider bg-white p-6 shadow-xl sm:p-8">
+    <main className="partner-auth min-h-screen bg-canvas px-4 py-6 text-ink sm:py-12">
+      <section className="partner-panel mx-auto w-full max-w-md rounded-3xl border border-divider bg-white p-6 shadow-xl sm:p-8">
         <Link href="/" className="inline-flex items-center gap-2 text-sm font-semibold text-iris hover:underline">
           <span aria-hidden="true">←</span> Back to sign in
         </Link>
-        <p className="mt-6 text-xs font-black uppercase tracking-widest text-iris">
+        <p className="mt-6 flex items-center gap-3 text-sm font-black uppercase tracking-widest text-iris">
+          <span className="partner-icon" aria-hidden="true" />
           OMINO {role === "merchant" ? "Merchant" : "Rider"}
         </p>
         <h1 className="mt-2 text-2xl font-black tracking-tight">
@@ -52,7 +53,7 @@ export function PartnerForm({ role, base }: {
               </label>
             ))}
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-            <button disabled={busy} className="rounded-xl bg-iris p-3 text-sm font-bold text-white disabled:opacity-50">
+            <button type="submit" disabled={busy} className="rounded-xl bg-iris p-3 text-sm font-bold text-white disabled:opacity-50">
               {busy ? "Sending…" : "Submit for approval"}
             </button>
           </form>
