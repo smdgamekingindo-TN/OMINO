@@ -1,14 +1,14 @@
 {
   "customer": {
-    "web": "https://omino-gamma.vercel.app",
-    "android": "https://omino-gamma.vercel.app/apps/download/customer"
+    "web": "https://omino-five.vercel.app",
+    "android": "https://github.com/smdgamekingindo-TN/OMINO/releases/latest/download/omino-customer.apk"
   },
   "rider": {
-    "web": "",
-    "android": "https://omino-gamma.vercel.app/apps/download/rider"
+    "web": "https://omino-rider.vercel.app",
+    "android": "https://github.com/smdgamekingindo-TN/OMINO/releases/latest/download/omino-rider.apk"
   },
   "merchant": {
-    "web": "",
-    "android": "https://omino-gamma.vercel.app/apps/download/merchant"
+    "web": "https://omino-marchant.vercel.app",
+    "android": "https://github.com/smdgamekingindo-TN/OMINO/releases/latest/download/omino-merchant.apk"
   }
 }

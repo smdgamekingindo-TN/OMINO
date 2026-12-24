@@ -2,7 +2,7 @@
 
 Use a separate Vercel project with root directory `apps/company`. The storefront stays in `apps/web`. The build runs `node build.mjs` and outputs `dist`. The project needs no dependencies, customer account, database credentials or app session.
 
-Edit [links.json](links.json) and rebuild after adding the domains. Each role has a web address and an Android download URL. A blank web address displays “Web app coming soon”. Download links initially use the existing OMINO download service and depend on release availability. An HTTPS APK or store link can replace each one.
+Edit [links.json](links.json) and rebuild after adding the domains. Each role has a web address and an Android download URL. A blank web address displays “Web app coming soon”. Each Android link follows the latest public GitHub release. Publish all three role APKs and omino-updates.json together and keep this release marked latest. An HTTPS APK or store link can replace each one.
 
 Vercel settings override this file. Use `OMINO_CUSTOMER_WEB_URL`, `OMINO_RIDER_WEB_URL`, `OMINO_MERCHANT_WEB_URL` and their corresponding `_ANDROID_URL` settings. Use public HTTPS addresses only.
 
