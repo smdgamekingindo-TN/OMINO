@@ -236,7 +236,7 @@ function safeKeyMatch(provided: string | undefined, expected: string | undefined
 
 const resourceId = z.string().uuid();
 const cartEndpoints = new Set([
-  "/cart", "/orders", "/auth/login", "/auth/email/otp/verify", "/auth/otp/verify",
+  "/cart", "/cart/quote", "/orders", "/auth/login", "/auth/email/otp/verify", "/auth/otp/verify",
 ]);
 
 app.use("*", async (c, next) => {
@@ -1552,6 +1552,9 @@ app.post("/orders", async (c) => {
   if (!cart.items.length) return c.json({ error: "Cart is empty" }, 400);
 
   const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass);
+  if (body.expectedTotalPaise !== undefined && body.expectedTotalPaise !== bill.grandTotalPaise) {
+    return c.json({ error: "Your total changed. Review the updated bill before placing your order." }, 409);
+  }
   const cartId = c.get("cartId");
   const orderId = await db.transaction(async (tx) => {
     // Serialize checkout submissions for one cart across API instances.
