@@ -5,7 +5,8 @@ import { Artwork } from "@/components/Artwork";
 import { useEffect, useMemo, useState } from "react";
 import {
   AVAILABLE_COUPONS,
-  calculateBill,
+  ApiError,
+  type Bill,
   DELIVERY_FEE_PAISE,
   FREE_DELIVERY_THRESHOLD_PAISE,
   formatInr,
@@ -124,57 +125,23 @@ export function CartDrawer({
 
   const items = cart?.items ?? [];
   const rawItemTotal = cart?.bill.itemTotalPaise ?? 0;
-  const bill = useMemo(() => {
-    if (items.length === 0) return null;
-    const base = calculateBill(
-      rawItemTotal,
-      couponCode,
-      tipPaise,
-      Boolean(user?.hasOminoPass),
-    );
-    if (couponCode && base.discountPaise === 0) {
-      const normalized = couponCode.trim().toUpperCase();
-      const dyn = dynamicCoupons.find((d) => d.code === normalized);
-      if (dyn && rawItemTotal >= dyn.minOrderPaise) {
-        let extraDiscount = 0;
-        let deliveryFee = base.deliveryFeePaise;
-        if (dyn.discountType === "flat") {
-          extraDiscount = Math.min(dyn.discountValue, dyn.maxDiscountPaise);
-        } else if (dyn.discountType === "percent") {
-          extraDiscount = Math.min(
-            Math.round((rawItemTotal * dyn.discountValue) / 100),
-            dyn.maxDiscountPaise,
-          );
-        } else if (dyn.discountType === "free_delivery") {
-          deliveryFee = 0;
-        }
-        const grandTotalPaise = Math.max(
-          0,
-          base.itemTotalPaise +
-            deliveryFee +
-            base.handlingFeePaise +
-            base.smallCartFeePaise +
-            base.tipPaise -
-            extraDiscount,
-        );
-        return {
-          ...base,
-          deliveryFeePaise: deliveryFee,
-          discountPaise: extraDiscount,
-          couponCode: dyn.code,
-          grandTotalPaise,
-        };
-      }
-    }
-    return base;
-  }, [
-    items.length,
-    rawItemTotal,
-    couponCode,
-    tipPaise,
-    user?.hasOminoPass,
-    dynamicCoupons,
-  ]);
+  const [retry, setRetry] = useState(0);
+  const quoteKey = JSON.stringify([cart, couponCode, tipPaise, user?.id, user?.hasOminoPass, retry]);
+  const [quote, setQuote] = useState<{ key: string; bill: Bill | null } | null>(null);
+  const current = quote?.key === quoteKey ? quote : null;
+  const bill = current?.bill;
+
+  useEffect(() => {
+    if (!open || !items.length) return;
+    let cancelled = false;
+    void api.quoteCart(couponCode, tipPaise).then(({ bill }) => {
+      if (!cancelled) setQuote({ key: quoteKey, bill });
+    }).catch(() => {
+      if (!cancelled) setQuote({ key: quoteKey, bill: null });
+    });
+    return () => { cancelled = true; };
+  }, [open, items.length, quoteKey, couponCode, tipPaise]);
+
   const remainingForFree = Math.max(
     0,
     FREE_DELIVERY_THRESHOLD_PAISE - rawItemTotal,
@@ -260,6 +227,7 @@ export function CartDrawer({
   }
 
   async function handlePlaceOrder() {
+    if (!bill) return;
     if (!selectedAddressId) {
       setCheckoutError("Please select or add a delivery address");
       return;
@@ -270,7 +238,8 @@ export function CartDrawer({
       const order = await placeOrder({
         addressId: selectedAddressId,
         paymentMethod: "cod",
-        couponCode: bill?.couponCode ?? undefined,
+        couponCode: bill.couponCode ?? undefined,
+        expectedTotalPaise: bill.grandTotalPaise,
         tipPaise,
       });
       setCouponCode(null);
@@ -278,6 +247,7 @@ export function CartDrawer({
       onClose();
       onOrderPlaced(order.id);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) setRetry(n => n + 1);
       setCheckoutError(err instanceof Error ? err.message : "Could not place order");
     } finally {
       setCheckoutBusy(false);
@@ -523,6 +493,17 @@ export function CartDrawer({
                 </div>
               )}
 
+              {items.length > 0 && !bill && (
+                <div role="status" className="rounded-2xl bg-white p-4 text-sm">
+                  {current ? (
+                    <>
+                      Unable to confirm your bill.{" "}
+                      <button type="button" className="underline" onClick={() => setRetry(n => n + 1)}>Retry</button>
+                      {couponCode && <button type="button" className="ml-3 underline" onClick={() => setCouponCode(null)}>Remove coupon</button>}
+                    </>
+                  ) : "Confirming your bill…"}
+                </div>
+              )}
               {bill && (
                 <div className="rounded-2xl bg-white p-4 shadow-sm">
                   <div className="flex items-center justify-between">
