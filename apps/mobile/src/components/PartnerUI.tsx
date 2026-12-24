@@ -8,8 +8,8 @@ import { enterPanel, LoadingMark } from "./Motion";
 import { PartnerForm } from "./PartnerForm";
 
 export const palette = {
-  ink: "#19172B", muted: "#59556E", iris: "#5141C5", lavender: "#EFEDFF",
-  canvas: "#F7F6FC", divider: "#E8E5F2", field: "#847F99",
+  ink: "#14251A", muted: "#526558", iris: "#0D512A", lavender: "#EAF5E8",
+  canvas: "#F5F8F3", divider: "#DDE7DA", field: "#687B6D",
 };
 
 type ActionProps = {
@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
   secondary: { borderColor: palette.iris, borderWidth: 1, backgroundColor: "white" },
   secondaryText: { color: palette.iris },
   disabled: { backgroundColor: palette.divider },
-  disabledText: { color: "#514D66" },
+  disabledText: { color: "#405748" },
   pressed: { transform: [{ scale: 0.97 }] },
   nav: { flexDirection: "row", padding: 8, backgroundColor: "white", borderTopColor: palette.divider, borderTopWidth: 1 },
   tab: { flex: 1, borderRadius: 12, minHeight: 52, padding: 4, justifyContent: "center" },
