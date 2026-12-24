@@ -1461,49 +1461,29 @@ app.delete("/addresses/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-app.post("/orders", async (c) => {
-  const user = requireUser(c.get("user"));
-  const body = placeOrderSchema.parse(await c.req.json());
-  if (body.paymentMethod !== "cod") {
-    return c.json({ error: "Only Cash on Delivery is available right now." }, 400);
-  }
-  const [address] = await db
-    .select()
-    .from(addresses)
-    .where(and(eq(addresses.id, body.addressId), eq(addresses.userId, user.id)))
-    .limit(1);
-  if (!address) return c.json({ error: "Address not found" }, 404);
-
-  const [area] = await db
-    .select()
-    .from(serviceAreas)
-    .where(eq(serviceAreas.pincode, address.pincode))
-    .limit(1);
-  if (!area) return c.json({ error: "Address pincode is not serviceable" }, 400);
-
-  const cart = await readCart(c.get("cartId"));
-  if (!cart.items.length) return c.json({ error: "Cart is empty" }, 400);
-
+async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null | undefined, tipPaise: number, hasOminoPass: boolean, pricing?: Parameters<typeof calculateBill>[4]) {
   let bill = calculateBill(
-    cart.bill.itemTotalPaise,
-    body.couponCode,
-    body.tipPaise ?? 0,
-    user.hasOminoPass,
+    itemTotalPaise,
+    couponCode,
+    tipPaise,
+    hasOminoPass,
+    pricing,
   );
 
-  if (body.couponCode && bill.discountPaise === 0) {
-    const normalizedCode = body.couponCode.trim().toUpperCase();
+  if (couponCode && bill.discountPaise === 0) {
+    const normalizedCode = couponCode.trim().toUpperCase();
     const [dynCoupon] = await db
       .select()
       .from(coupons)
       .where(and(eq(coupons.code, normalizedCode), eq(coupons.isActive, true)))
       .limit(1);
-    if (dynCoupon && cart.bill.itemTotalPaise >= dynCoupon.minOrderPaise) {
+    if (dynCoupon && itemTotalPaise >= dynCoupon.minOrderPaise) {
       const base = calculateBill(
-        cart.bill.itemTotalPaise,
+        itemTotalPaise,
         undefined,
-        body.tipPaise ?? 0,
-        user.hasOminoPass,
+        tipPaise,
+        hasOminoPass,
+        pricing,
       );
       let extraDiscount = 0;
       let deliveryFee = base.deliveryFeePaise;
@@ -1511,7 +1491,7 @@ app.post("/orders", async (c) => {
         extraDiscount = Math.min(dynCoupon.discountValue, dynCoupon.maxDiscountPaise);
       } else if (dynCoupon.discountType === "percent") {
         extraDiscount = Math.min(
-          Math.round((cart.bill.itemTotalPaise * dynCoupon.discountValue) / 100),
+          Math.round((itemTotalPaise * dynCoupon.discountValue) / 100),
           dynCoupon.maxDiscountPaise,
         );
       } else if (dynCoupon.discountType === "free_delivery") {
@@ -1535,6 +1515,33 @@ app.post("/orders", async (c) => {
       };
     }
   }
+  return bill;
+}
+
+app.post("/orders", async (c) => {
+  const user = requireUser(c.get("user"));
+  const body = placeOrderSchema.parse(await c.req.json());
+  if (body.paymentMethod !== "cod") {
+    return c.json({ error: "Only Cash on Delivery is available right now." }, 400);
+  }
+  const [address] = await db
+    .select()
+    .from(addresses)
+    .where(and(eq(addresses.id, body.addressId), eq(addresses.userId, user.id)))
+    .limit(1);
+  if (!address) return c.json({ error: "Address not found" }, 404);
+
+  const [area] = await db
+    .select()
+    .from(serviceAreas)
+    .where(eq(serviceAreas.pincode, address.pincode))
+    .limit(1);
+  if (!area) return c.json({ error: "Address pincode is not serviceable" }, 400);
+
+  const cart = await readCart(c.get("cartId"));
+  if (!cart.items.length) return c.json({ error: "Cart is empty" }, 400);
+
+  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass);
   const cartId = c.get("cartId");
   const orderId = await db.transaction(async (tx) => {
     // Serialize checkout submissions for one cart across API instances.
@@ -3196,6 +3203,20 @@ app.get("/admin/pricing", async (c) => {
   const history = await db.select().from(pricingConfigHistory).orderBy(desc(pricingConfigHistory.createdAt), desc(pricingConfigHistory.id)).limit(30);
   return c.json({ configuration: history[0] ?? { deliveryFeePaise: 2500, handlingFeePaise: 600, smallCartFeePaise: 2000, freeDeliveryThresholdPaise: 19900, smallCartThresholdPaise: 9900 }, history, checkoutEnabled: false });
 });
+app.post("/admin/pricing/preview", async (c) => {
+  await requireAdmin(c);
+  const input = z.object({
+    itemTotalPaise: z.number().int().min(0).max(10000000),
+    couponCode: z.string().max(64).optional(),
+    tipPaise: z.number().int().min(0).max(100000).default(0),
+    hasOminoPass: z.boolean().default(false),
+  }).parse(await c.req.json());
+  const [configuration] = await db.select().from(pricingConfigHistory)
+    .orderBy(desc(pricingConfigHistory.createdAt), desc(pricingConfigHistory.id)).limit(1);
+  const bill = await quoteOrderBill(input.itemTotalPaise, input.couponCode, input.tipPaise, input.hasOminoPass, configuration);
+  return c.json({ bill, configurationId: configuration?.id ?? null, checkoutEnabled: false });
+});
+
 app.put("/admin/pricing", async (c) => {
   const admin = await requireAdmin(c);
   if (!admin) return c.json({ error: "Authenticated admin account required to change pricing" }, 403);
