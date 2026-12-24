@@ -13,6 +13,7 @@ try {
     "0013_merchants_and_stockless_catalog.sql",
     "0020_partner_applications.sql",
     "0021_catalog_and_request_images.sql",
+    "0022_pricing_config.sql",
   ];
   if (schema.installed) {
     files.push(
