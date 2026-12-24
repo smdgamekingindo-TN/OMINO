@@ -2593,7 +2593,6 @@ const partnerResetCodeSchema = z.object({
 });
 for (const role of ["merchant", "rider"] as const) {
   const table = role === "merchant" ? merchants : riders;
-  const sessionTable = role === "merchant" ? merchantSessions : riderSessions;
   app.post(`/${role}/auth/password/forgot`, async (c) => {
     const { email } = partnerResetEmailSchema.parse(await c.req.json());
     checkRateLimit(`partner-reset:${role}:${email}`, 3, 15 * 60_000);
