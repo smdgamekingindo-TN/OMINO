@@ -4,6 +4,22 @@ export const SMALL_CART_FEE_PAISE = 2000;
 export const FREE_DELIVERY_THRESHOLD_PAISE = 19900;
 export const SMALL_CART_THRESHOLD_PAISE = 9900;
 
+export type PricingConfig = {
+  deliveryFeePaise: number;
+  handlingFeePaise: number;
+  smallCartFeePaise: number;
+  freeDeliveryThresholdPaise: number;
+  smallCartThresholdPaise: number;
+};
+
+export const DEFAULT_PRICING_CONFIG: Readonly<PricingConfig> = Object.freeze({
+  deliveryFeePaise: DELIVERY_FEE_PAISE,
+  handlingFeePaise: HANDLING_FEE_PAISE,
+  smallCartFeePaise: SMALL_CART_FEE_PAISE,
+  freeDeliveryThresholdPaise: FREE_DELIVERY_THRESHOLD_PAISE,
+  smallCartThresholdPaise: SMALL_CART_THRESHOLD_PAISE,
+});
+
 export type CouponDef = {
   code: string;
   label: string;
@@ -49,6 +65,7 @@ export function calculateBill(
   couponCode?: string | null,
   tipPaise = 0,
   hasOminoPass = false,
+  pricing: Readonly<PricingConfig> = DEFAULT_PRICING_CONFIG,
 ): Bill {
   const normalizedCode = couponCode?.trim().toUpperCase() || null;
   const safeTip = itemTotalPaise === 0 ? 0 : Math.max(0, Math.round(tipPaise));
@@ -56,14 +73,14 @@ export function calculateBill(
   let deliveryFeePaise =
     itemTotalPaise === 0 ||
     hasOminoPass ||
-    itemTotalPaise >= FREE_DELIVERY_THRESHOLD_PAISE
+    itemTotalPaise >= pricing.freeDeliveryThresholdPaise
       ? 0
-      : DELIVERY_FEE_PAISE;
+      : pricing.deliveryFeePaise;
   const handlingFeePaise =
-    itemTotalPaise === 0 || hasOminoPass ? 0 : HANDLING_FEE_PAISE;
+    itemTotalPaise === 0 || hasOminoPass ? 0 : pricing.handlingFeePaise;
   const smallCartFeePaise =
-    itemTotalPaise > 0 && itemTotalPaise < SMALL_CART_THRESHOLD_PAISE
-      ? SMALL_CART_FEE_PAISE
+    itemTotalPaise > 0 && itemTotalPaise < pricing.smallCartThresholdPaise
+      ? pricing.smallCartFeePaise
       : 0;
   const cashbackPaise =
     hasOminoPass && itemTotalPaise > 0 ? Math.round(itemTotalPaise * 0.05) : 0;
