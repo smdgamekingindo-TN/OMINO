@@ -3198,6 +3198,7 @@ app.get("/admin/pricing", async (c) => {
 });
 app.put("/admin/pricing", async (c) => {
   const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "Authenticated admin account required to change pricing" }, 403);
   const input = pricingConfigInput.parse(await c.req.json());
   const [configuration] = await db.insert(pricingConfigHistory).values({ ...input, changedBy: admin.email }).returning();
   return c.json({ configuration, checkoutEnabled: false });
