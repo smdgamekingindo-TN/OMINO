@@ -20,8 +20,8 @@ export const metadata: Metadata = {
   applicationName: "OMINO Rider",
   manifest: "/rider.webmanifest",
   icons: {
-    icon: [{ url: "/rider-48.png", sizes: "48x48", type: "image/png" }],
-    apple: "/rider-180.png",
+    icon: [{ url: "/rider-48.png?v=green", sizes: "48x48", type: "image/png" }],
+    apple: "/rider-180.png?v=green",
   },
   description: "Delivery Partner Dispatch & Live GPS Console for OMINO",
 };

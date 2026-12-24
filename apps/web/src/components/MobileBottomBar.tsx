@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Heart, Home, LayoutGrid, Package, ShoppingCart, Zap } from "lucide-react";
+import { Heart, Home, LayoutGrid, Package, ShoppingCart, Phone } from "lucide-react";
 import { formatInr } from "@omino/shared";
 import { useOmino } from "./OminoProvider";
 
@@ -93,17 +93,10 @@ export function MobileBottomBar({
           <span className="mt-1">Categories</span>
         </Link>
 
-        <Link
-          href="/request"
-          className={`flex flex-col items-center justify-center py-2 text-[11px] font-bold ${
-            pathname.startsWith("/request")
-              ? "text-[#0C831F]"
-              : "text-zinc-500"
-          }`}
-        >
-          <Zap className="h-4 w-4" />
-          <span className="mt-1">Request</span>
-        </Link>
+        <a href="tel:+917396019603" aria-label="Call for a custom request" className="flex flex-col items-center justify-center py-2 text-[11px] font-bold text-emerald-700">
+          <Phone className="h-4 w-4" />
+          <span className="mt-1">Call OMINO</span>
+        </a>
 
         {onOpenSaved ? (
           <button

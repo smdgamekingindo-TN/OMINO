@@ -1,3 +1,4 @@
+import { callForRequest } from "@/lib/callForRequest";
 import { Icon } from "@/components/Artwork";
 import { router, usePathname } from "expo-router";
 import { useEffect, useState } from "react";
@@ -24,19 +25,19 @@ export function WebBottomBar() {
     const hidden = Keyboard.addListener("keyboardDidHide", () => setTyping(false));
     return () => { shown.remove(); hidden.remove(); };
   }, []);
-  if (typing) return null;
+  if (typing || pathname === "/request") return null;
 
   const tabs: {
     key: string;
     label: string;
     glyph: React.ReactNode;
-    href: "/" | "/explore" | "/request" | "/saved" | "/orders";
+    href: "/" | "/explore" | "call" | "/saved" | "/orders";
     active: boolean;
     color?: string;
   }[] = [
     { key: "home", label: "Home", glyph: "⌂", href: "/", active: pathname === "/" },
     { key: "categories", label: "Categories", glyph: "▦", href: "/explore", active: pathname.startsWith("/explore") },
-    { key: "request", label: "Request", glyph: "ϟ", href: "/request", active: pathname.startsWith("/request") },
+    { key: "call", label: "Call OMINO", glyph: <Icon name="Phone" color="#00865A" />, href: "call", active: false },
     { key: "saved", label: "Saved", glyph: <Icon name={favorites.length ? "Saved" : "Heart"} size={17} color={favorites.length ? OminoTheme.rose : pathname.startsWith("/saved") ? OminoTheme.primary : OminoTheme.zinc} />, href: "/saved", active: pathname.startsWith("/saved"), color: favorites.length > 0 ? OminoTheme.rose : undefined },
     { key: "orders", label: "Orders", glyph: "▤", href: "/orders", active: pathname.startsWith("/orders") },
   ];
@@ -73,9 +74,12 @@ export function WebBottomBar() {
           <Pressable
             key={tab.key}
             accessibilityRole="button"
-            accessibilityLabel={tab.label}
             accessibilityState={{ selected: tab.active }}
-            onPress={() => { if (!tab.active) router.navigate(tab.href); }}
+            accessibilityLabel={tab.href === "call" ? "Call for a custom request" : tab.label}
+            onPress={() => {
+              if (tab.href === "call") callForRequest();
+              else if (!tab.active) router.navigate(tab.href);
+            }}
             style={styles.tab}
           >
             <Animated.Text key={String(tab.active)} entering={tab.active ? popIn : undefined}

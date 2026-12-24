@@ -2,7 +2,7 @@
 
 import { api } from "@/lib/api";
 
-import { Bell, Clock, Flame, Heart, Moon, Search, ShoppingCart, Sun, Zap } from "lucide-react";
+import { Bell, Clock, Flame, Heart, Moon, Search, ShoppingCart, Sun, Phone } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -274,12 +274,11 @@ export function WebHeader({
         </form>
 
         <div className="hidden items-center gap-2 xl:flex">
-          <Link
-            href="/request"
-            className="inline-flex items-center gap-1 rounded-xl bg-[#F8CB46] px-3 py-2 text-xs font-black text-[#14181F] transition hover:brightness-95"
+          <a
+            href="tel:+917396019603"
+            className="inline-flex items-center gap-1 rounded-xl bg-emerald-800 px-3 py-2 text-xs font-black text-white transition hover:brightness-95"
           >
-            <Zap className="h-3.5 w-3.5" /> Request Anything
-          </Link>
+            <Phone className="h-3.5 w-3.5" /> Call for a custom request</a>
           <div className="relative">
             <button
               type="button"

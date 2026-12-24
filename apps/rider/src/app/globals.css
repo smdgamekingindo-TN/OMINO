@@ -2,14 +2,14 @@
 @source "../../../web/src/components/PartnerForm.tsx";
 
 @theme {
-  --color-canvas: #f9f6f2;
+  --color-canvas: #f2f8f6;
   --color-ink: #071438;
   --color-muted: #526078;
-  --color-iris: #a44405;
-  --color-lavender: #fff1e4;
+  --color-iris: #006a48;
+  --color-lavender: #dbf9ed;
   --color-divider: #dce2ed;
   --color-field: #8995a9;
-  --color-brand: #ff831c;
+  --color-brand: #00d68b;
 }
 
 @theme inline {
@@ -48,7 +48,7 @@ input::placeholder { color: var(--color-muted); opacity: 1; }
 @media (max-width: 640px) {
   input { font-size: 16px; }
 }
-::selection { background: #fff1e4; color: var(--color-ink); }
+::selection { background: #dbf9ed; color: var(--color-ink); }
 
 @keyframes ominoFadeUp {
   from {
@@ -173,7 +173,7 @@ input::placeholder { color: var(--color-muted); opacity: 1; }
   width: 3.5rem;
   height: 3.5rem;
   border-radius: 26%;
-  background: #040c2e url("/rider-192.png") center / 107% no-repeat;
+  background: #040c2e url("/rider-192.png?v=green") center / 107% no-repeat;
 }
 header .partner-icon { width: 2.5rem; height: 2.5rem; }
 header.sticky { box-shadow: 0 2px 0 var(--color-brand); }

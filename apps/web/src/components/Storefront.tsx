@@ -3,17 +3,11 @@
 import {
   Bike,
   Gift,
-  Phone,
-  Pill,
-  ShoppingBag,
   Snowflake,
-  Sparkles,
-  Utensils,
   Zap,
 } from "lucide-react";
 import { Artwork } from "@/components/Artwork";
 import { useSearchParams } from "next/navigation";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { discountPercent, formatInr, type Category, type Product } from "@omino/shared";
 import { api } from "@/lib/api";
@@ -33,7 +27,6 @@ export function Storefront() {
   const {
     home,
     pincode,
-    user,
     orders,
     serviceability,
     loading,
@@ -64,35 +57,6 @@ export function Storefront() {
   const searchError = current?.products === null;
   const searchResults = useMemo(() => query ? current?.products ?? [] : null, [query, current]);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
-  const [conciergeOpen, setConciergeOpen] = useState(false);
-  const [conciergeNote, setConciergeNote] = useState("");
-  const [conciergePhone, setConciergePhone] = useState("");
-  const [conciergeBusy, setConciergeBusy] = useState(false);
-  const [conciergeError, setConciergeError] = useState("");
-  const [conciergeSent, setConciergeSent] = useState("");
-
-  async function submitConcierge() {
-    if (conciergeBusy) return;
-    setConciergeSent("");
-    const description = conciergeNote.trim();
-    const contactPhone = conciergePhone.trim() || user?.phone || "";
-    if (description.length < 3) return setConciergeError("Describe your request in at least 3 characters.");
-    if (contactPhone.replace(/\D/g, "").length < 6) return setConciergeError("Enter a phone number for the rider.");
-    setConciergeBusy(true);
-    setConciergeError("");
-    try {
-      const { request } = await api.createCustomRequest({ description, contactPhone, pincode });
-      if (!request?.id) throw new Error("No confirmation received. Check your requests before retrying.");
-      setConciergeSent(request.nearbyRidersCount > 0
-        ? "Request saved and available to nearby riders."
-        : "Request saved. Waiting for a rider in your area.");
-      setConciergeNote("");
-    } catch (cause) {
-      setConciergeError(cause instanceof Error ? cause.message : "Could not send the request.");
-    } finally {
-      setConciergeBusy(false);
-    }
-  }
 
 
   const [activeParentCategory, setActiveParentCategory] =
@@ -492,102 +456,6 @@ export function Storefront() {
           </section>
         ) : (
           <>
-            <section className="omino-fade-up overflow-hidden rounded-2xl bg-gradient-to-r from-[#0C831F] via-[#139427] to-[#23A838] p-6 text-white shadow-md transition-transform duration-300 hover:shadow-lg sm:p-8">
-              <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-                <div className="max-w-xl">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F8CB46] px-3 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#1C1C1C]">
-                    <Zap className="h-3 w-3" /> ONE CLICK · MANY SOLUTIONS · {home?.storeName ?? "OMINO"}
-                  </span>
-                  <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
-                    Groceries, Medicines, Hot Food &amp; More in 10 mins
-                  </h1>
-                  <p className="mt-1 text-sm text-white/90">
-                    One call or one click for everything you need — fresh farm
-                    groceries, urgent pharmacy care, hot meals &amp; daily essentials.
-                  </p>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const med = home?.categories.find(
-                          (c) => c.slug === "medicines-pharmacy",
-                        );
-                        if (med) selectCategory(med.id);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#0C831F] shadow-sm transition hover:bg-zinc-100"
-                    >
-                      <Pill className="h-3.5 w-3.5" /> Medicines
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const food = home?.categories.find(
-                          (c) => c.slug === "hot-food-meals",
-                        );
-                        if (food) selectCategory(food.id);
-                      }}
-                      className="omino-hero-light-button inline-flex items-center gap-1.5 rounded-xl bg-white/95 px-4 py-2 text-xs font-extrabold text-[#14181F] shadow-sm transition hover:bg-white"
-                    >
-                      <Utensils className="h-3.5 w-3.5" /> Hot Food
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConciergeSent("");
-                        setConciergeOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-[#14181F] shadow-sm transition hover:brightness-95"
-                    >
-                      <Phone className="h-3.5 w-3.5" /> 1-Call Concierge
-                    </button>
-                  </div>
-                </div>
-                <div className="hidden grid-cols-3 gap-2 rounded-2xl bg-white/10 p-3 backdrop-blur-xs sm:grid">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
-                    <ShoppingBag className="h-6 w-6" />
-                  </div>
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
-                    <Pill className="h-6 w-6" />
-                  </div>
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
-                    <Utensils className="h-6 w-6" />
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* One-Click Multi-Vertical Solution Strip */}
-            <section className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#E7ECF0] bg-white p-3 shadow-xs">
-              <span className="px-2 text-[11px] font-black uppercase tracking-wider text-[#0C831F]">
-                One Click Solutions:
-              </span>
-              {[
-                { label: "Groceries", slug: "fruits-veg" },
-                { label: "Medicines", slug: "medicines-pharmacy" },
-                { label: "Hot Food", slug: "hot-food-meals" },
-                { label: "Dairy & Bakery", slug: "dairy" },
-                { label: "Personal Care", slug: "personal-care" },
-                { label: "Home Needs", slug: "cleaning" },
-              ].map((hub) => {
-                const cat = home?.categories.find((c) => c.slug === hub.slug);
-                return (
-                  <button
-                    key={hub.slug}
-                    type="button"
-                    onClick={() => cat && selectCategory(cat.id)}
-                    className="rounded-full border border-[#E7ECF0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-bold text-[#14181F] transition hover:border-[#0C831F] hover:bg-[#ECFDF3] hover:text-[#0C831F]"
-                  >
-                    {hub.label}
-                  </button>
-                );
-              })}
-              <Link
-                href="/request"
-                className="ml-auto inline-flex items-center gap-1 rounded-full bg-[#14181F] px-3.5 py-1.5 text-xs font-extrabold text-[#F8CB46] transition hover:opacity-90"
-              >
-                <Zap className="h-3.5 w-3.5" /> Custom Request
-              </Link>
-            </section>
 
             {home?.banners && home.banners.length > 0 && (
               <section className="grid gap-3 md:grid-cols-3">
@@ -864,79 +732,6 @@ export function Storefront() {
         }}
       />
 
-      {conciergeOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          onClick={() => setConciergeOpen(false)}
-        >
-          <div
-            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF3] px-3 py-1 text-[11px] font-black uppercase text-[#0C831F]">
-                <Sparkles className="h-3 w-3" /> One Call · Many Solutions
-              </span>
-              <button
-                type="button"
-                onClick={() => setConciergeOpen(false)}
-                className="rounded-lg px-2 py-1 text-sm font-bold text-zinc-500 hover:bg-zinc-100"
-              >
-                ✕
-              </button>
-            </div>
-            <h2 className="mt-3 text-lg font-black text-[#14181F]">
-              OMINO 1-Call & Custom Concierge
-            </h2>
-            <p className="mt-1 text-xs text-[#525C6A]">
-              Need medicines, hot meals, groceries, or urgent errands together?
-              Call our 10-min desk or type your list below.
-            </p>
-
-            <a
-              href="tel:+918045680100"
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#0C831F] py-3 text-sm font-extrabold text-white shadow-sm hover:bg-[#096B19]"
-            >
-              <Phone className="h-4 w-4" /> Call OMINO Express (+91 80 4568 0100)
-            </a>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void submitConcierge();
-              }}
-              className="mt-4 space-y-2.5 border-t border-zinc-100 pt-4"
-            >
-              <label className="block text-xs font-bold text-[#14181F]">
-                Or send a 1-click custom request:
-              </label>
-              <textarea
-                rows={3} maxLength={500} disabled={conciergeBusy}
-                value={conciergeNote}
-                onChange={(e) => { setConciergeNote(e.target.value); setConciergeSent(""); }}
-                placeholder="e.g. Dolo 650 + 1L Nandini Milk + Veg Biryani Bowl"
-                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs focus:border-[#0C831F] focus:outline-none"
-              />
-              <input type="tel" aria-label="Rider contact phone" placeholder="Phone for rider"
-                maxLength={20} disabled={conciergeBusy} value={conciergePhone || user?.phone || ""}
-                onChange={e => setConciergePhone(e.target.value)}
-                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
-              {conciergeError && <p role="alert" className="text-sm text-red-700">{conciergeError}</p>}
-              <button
-                type="submit" disabled={conciergeBusy}
-                className="w-full rounded-xl bg-[#F8CB46] py-2.5 text-xs font-black text-[#14181F] hover:brightness-95"
-              >
-                {conciergeBusy ? "Sending…" : "Send request"}
-              </button>
-              {conciergeSent && (
-                <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
-                  {conciergeSent}
-                </p>
-              )}
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

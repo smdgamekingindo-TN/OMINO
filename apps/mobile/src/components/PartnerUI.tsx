@@ -105,7 +105,7 @@ export function PartnerLogin({ role, ready, busy, error, email, setEmail, passwo
               <PartnerButton label="Already registered? Sign in" secondary onPress={() => setAuthView("login")} />
             </> : <>
             <Text accessibilityRole="header" style={styles.heading}>{merchant ? "Merchant" : "Rider"} sign in</Text>
-            <Text style={styles.copy}>{merchant ? "Prepare store orders and mark items ready for pickup." : "Manage deliveries and customer requests."}</Text>
+            <Text style={styles.copy}>{merchant ? "Prepare store orders and mark items ready for pickup." : "Manage pickups and deliveries."}</Text>
             <Text style={styles.label}>Email address</Text>
             <TextInput accessibilityLabel="Email address" value={email} onChangeText={setEmail}
               placeholder={merchant ? "store@example.com" : "rider@example.com"} placeholderTextColor={palette.muted}

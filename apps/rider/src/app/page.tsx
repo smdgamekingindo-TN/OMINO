@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { deliveryDirections, formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage, type Product } from "@omino/shared";
+import { deliveryDirections, formatInr, type AdminOrder } from "@omino/shared";
 import { API_URL } from "@/lib/api";
 import { enableWebPush, disableWebPush } from "@/lib/push";
 import {
@@ -23,53 +23,7 @@ export default function RiderPanelPage() {
   const [gpsActive, setGpsActive] = useState(false);
   const [lastGps, setLastGps] = useState<{ lat: number; lng: number } | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [customRequests, setCustomRequests] = useState<CustomRequest[]>([]);
-  const [chatRequest, setChatRequest] = useState<CustomRequest | null>(null);
-  const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
-  const [chatDraft, setChatDraft] = useState("");
-  const [chatSending, setChatSending] = useState(false);
-  const [mediaUploading, setMediaUploading] = useState(false);
-  const [chatMediaUrls, setChatMediaUrls] = useState<Record<string, string>>({});
-  const chatMediaUrlsRef = useRef<Record<string, string>>({});
-  const [productFinderOpen, setProductFinderOpen] = useState(false);
-  const [productQuery, setProductQuery] = useState("");
-  const [chatProducts, setChatProducts] = useState<Product[]>([]);
-  const [productSearchLoading, setProductSearchLoading] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordingStreamRef = useRef<MediaStream | null>(null);
-  const recordingStartedAtRef = useRef<number>(0);
-  const recordingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
-  const seenMessageIdsRef = useRef<Record<string, string>>({});
-  const unreadPollInFlightRef = useRef(false);
-  const chatPollInFlightRef = useRef<string | null>(null);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
-  const lastChatMessageIdRef = useRef<string | null>(null);
-  const applyChatMessages = (messages: CustomRequestMessage[]) => {
-    const latest = messages[messages.length - 1];
-    if (lastChatMessageIdRef.current && latest && latest.id !== lastChatMessageIdRef.current && latest.senderRole === "customer") {
-      playChime("alert");
-      notify("New message from customer");
-    }
-    if (latest) lastChatMessageIdRef.current = latest.id;
-    setChatMessages(messages);
-  };
-  const openChat = (request: CustomRequest) => {
-    setChatMessages([]);
-    lastChatMessageIdRef.current = null;
-    setUnreadByRequest((current) => ({ ...current, [request.id]: 0 }));
-    setChatDraft("");
-    setChatRequest(request);
-  };
-  const closeChat = () => {
-    setChatRequest(null);
-    setChatMessages([]);
-    lastChatMessageIdRef.current = null;
-    setChatDraft("");
-  };
-  const [riderTab, setRiderTab] = useState<"orders" | "requests" | "account">("orders");
+  const [riderTab, setRiderTab] = useState<"orders" | "account">("orders");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -127,15 +81,8 @@ export default function RiderPanelPage() {
     setLoading(true);
     setError(null);
     try {
-      const [res, reqRes] = await Promise.all([
-        fetch(`${API_URL}/rider/orders`, {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
-        fetch(`${API_URL}/rider/requests`, {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
-      ]);
-      if (res.status === 401 || reqRes.status === 401) {
+      const res = await fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.status === 401) {
         activeRiderTokenRef.current = null;
         try { window.localStorage.removeItem("omino_rider_token"); window.sessionStorage.removeItem("omino_rider_token"); } catch {}
         setSavedToken(null);
@@ -145,24 +92,11 @@ export default function RiderPanelPage() {
       }
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "Failed to load deliveries");
-      if (!reqRes.ok) {
-        const requestError = await reqRes.json().catch(() => ({}));
-        throw new Error(requestError.error ?? "Failed to load custom requests");
-      }
       // Use the in-memory session as the authority so private-mode storage
       // failures do not prevent a valid rider session from loading.
       if (activeRiderTokenRef.current !== token) return;
       const nextOrders: AdminOrder[] = json.orders ?? [];
       if (typeof json.isOnline === "boolean") setOnline(json.isOnline);
-      {
-        const reqJson = await reqRes.json().catch(() => ({}));
-        const nextRequests: CustomRequest[] = reqJson.requests ?? [];
-        setCustomRequests(nextRequests);
-        setChatRequest((current) => {
-          if (!current) return null;
-          return nextRequests.find((request) => request.id === current.id && request.status === "accepted") ?? null;
-        });
-      }
       const activeCount = nextOrders.filter(
         (o) => o.status !== "delivered" && o.status !== "cancelled",
       ).length;
@@ -203,271 +137,6 @@ export default function RiderPanelPage() {
     return () => clearInterval(timer);
   }, [savedToken, online, loadOrders]);
 
-  useEffect(() => {
-    if (!savedToken) return;
-    let cancelled = false;
-    const pollUnread = async () => {
-      if (unreadPollInFlightRef.current) return;
-      unreadPollInFlightRef.current = true;
-      try {
-      const activeRequests = customRequests.filter((request) => request.status === "accepted");
-      await Promise.all(activeRequests.map(async (request) => {
-        try {
-          const response = await fetch(`${API_URL}/rider/requests/${request.id}/messages`, {
-            headers: { Authorization: `Bearer ${savedToken}` },
-          });
-          const json = await response.json().catch(() => ({}));
-          if (cancelled || !response.ok) return;
-          const messages: CustomRequestMessage[] = json.messages ?? [];
-          const latest = messages[messages.length - 1];
-          if (!latest) return;
-          const previousId = seenMessageIdsRef.current[request.id];
-          seenMessageIdsRef.current[request.id] = latest.id;
-          const previousIndex = previousId
-            ? messages.findIndex((message) => message.id === previousId)
-            : -1;
-          const incomingMessages = messages.filter((message) => message.senderRole === "customer");
-          const unreadCount = incomingMessages.filter((message) => !message.readAt).length;
-          const newCustomerMessages = previousId && previousIndex >= 0
-            ? messages.slice(previousIndex + 1).filter((message) => message.senderRole === "customer").length
-            : 0;
-          const chatIsOpen = chatRequest?.id === request.id;
-          setUnreadByRequest((current) => ({ ...current, [request.id]: chatIsOpen ? 0 : unreadCount }));
-          if (newCustomerMessages > 0 && !chatIsOpen) {
-            const latestIncoming = messages.slice(previousIndex + 1).filter((message) => message.senderRole === "customer").at(-1);
-            playChime("alert");
-            notifyBrowser("New message from OMINO customer", latestIncoming?.message.slice(0, 120) ?? "You have a new custom request message.");
-            notify(`New customer message · ${request.id.slice(0, 8)}`);
-          }
-        } catch {
-          // Retry on the next unread check.
-        }
-      }));
-      } finally {
-        unreadPollInFlightRef.current = false;
-      }
-    };
-    void pollUnread();
-    const timer = setInterval(() => void pollUnread(), 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [savedToken, online, customRequests, chatRequest]);
-
-  useEffect(() => {
-    if (!savedToken || !chatRequest) return;
-    let cancelled = false;
-    const missingMedia = chatMessages.filter((message) => message.mediaUrl && !chatMediaUrlsRef.current[message.id]);
-    void Promise.all(missingMedia.map(async (message) => {
-      try {
-        const response = await fetch(message.mediaUrl!, { headers: { Authorization: `Bearer ${savedToken}` } });
-        if (!response.ok) throw new Error("Media unavailable");
-        const objectUrl = URL.createObjectURL(await response.blob());
-        if (cancelled) { URL.revokeObjectURL(objectUrl); return null; }
-        chatMediaUrlsRef.current[message.id] = objectUrl;
-        return [message.id, objectUrl] as const;
-      } catch {
-        return null;
-      }
-    })).then((loaded) => {
-      if (cancelled) return;
-      const entries = loaded.filter((item): item is readonly [string, string] => item !== null);
-      if (entries.length) setChatMediaUrls((current) => ({ ...current, ...Object.fromEntries(entries) }));
-    });
-    return () => { cancelled = true; };
-  }, [savedToken, chatRequest, chatMessages]);
-
-  useEffect(() => () => {
-    if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
-    recordingTimeoutRef.current = null;
-    if (mediaRecorderRef.current) {
-      mediaRecorderRef.current.onstop = null;
-      mediaRecorderRef.current.stop();
-    }
-    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
-    Object.values(chatMediaUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
-    chatMediaUrlsRef.current = {};
-  }, []);
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chatMessages]);
-
-  useEffect(() => {
-    if (!savedToken || !chatRequest) return;
-    let cancelled = false;
-    const loadMessages = async () => {
-      if (chatPollInFlightRef.current === chatRequest.id) return;
-      chatPollInFlightRef.current = chatRequest.id;
-      try {
-        const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
-          headers: { Authorization: `Bearer ${savedToken}` },
-        });
-        const json = await response.json().catch(() => ({}));
-        if (!cancelled && response.ok) {
-          await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages/read`, {
-            method: "POST",
-            headers: { Authorization: `Bearer ${savedToken}` },
-          });
-          if (!cancelled) applyChatMessages(json.messages ?? []);
-        }
-      } catch { /* retry on next poll */ }
-      finally { if (chatPollInFlightRef.current === chatRequest.id) chatPollInFlightRef.current = null; }
-    };
-    void loadMessages();
-    const timer = setInterval(() => void loadMessages(), 3000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [savedToken, chatRequest]);
-
-  async function sendChatMessage(e: React.FormEvent) {
-    e.preventDefault();
-    const message = chatDraft.trim();
-    if (!savedToken || !chatRequest || !message || chatSending) return;
-    setChatSending(true);
-    try {
-      const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${savedToken}` },
-        body: JSON.stringify({ message }),
-      });
-      const json = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(json.error ?? "Could not send message");
-      setChatDraft("");
-      const latest = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
-        headers: { Authorization: `Bearer ${savedToken}` },
-      });
-      const data = await latest.json().catch(() => ({}));
-      if (latest.ok) applyChatMessages(data.messages ?? []);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Could not send message");
-    } finally {
-      setChatSending(false);
-    }
-  }
-
-  async function sendChatMedia(file: Blob, filename: string, durationSeconds = 0) {
-    if (!savedToken || !chatRequest || mediaUploading) return;
-    setMediaUploading(true);
-    try {
-      const form = new FormData();
-      form.append("file", file, filename);
-      if (durationSeconds > 0) form.append("durationSeconds", String(durationSeconds));
-      const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages/media`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${savedToken}` },
-        body: form,
-      });
-      const json = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(json.error ?? "Could not upload media");
-      const latest = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
-        headers: { Authorization: `Bearer ${savedToken}` },
-      });
-      const data = await latest.json().catch(() => ({}));
-      if (latest.ok) applyChatMessages(data.messages ?? []);
-      notify(file.type.startsWith("audio/") ? "Voice message sent" : "Photo sent");
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Could not upload media");
-    } finally {
-      setMediaUploading(false);
-    }
-  }
-
-  async function searchChatProducts() {
-    const query = productQuery.trim();
-    if (!query || productSearchLoading) return;
-    setProductSearchLoading(true);
-    try {
-      const response = await fetch(`${API_URL}/search?q=${encodeURIComponent(query)}`);
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error ?? "Could not search products");
-      setChatProducts((result.products ?? []).slice(0, 8));
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Product search failed");
-    } finally {
-      setProductSearchLoading(false);
-    }
-  }
-
-  async function sendProductSuggestion(product: Product) {
-    if (!savedToken || !chatRequest || chatSending) return;
-    const mrp = product.mrpPaise > product.pricePaise ? ` (MRP ${formatInr(product.mrpPaise)})` : "";
-    const message = `🛍️ OMINO product suggestion\\n${product.emoji} ${product.name} · ${product.brand}\\nPack: ${product.unit}\\nPrice: ${formatInr(product.pricePaise)}${mrp}\\nPlease confirm if you want this item.`;
-    setChatSending(true);
-    try {
-      const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${savedToken}` },
-        body: JSON.stringify({ message }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error ?? "Could not send product suggestion");
-      const latest = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
-        headers: { Authorization: `Bearer ${savedToken}` },
-      });
-      const data = await latest.json().catch(() => ({}));
-      if (latest.ok) applyChatMessages(data.messages ?? []);
-      notify("Product and price sent to customer");
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Could not send product suggestion");
-    } finally {
-      setChatSending(false);
-    }
-  }
-
-  async function toggleVoiceRecording() {
-    if (recording) {
-      if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
-      recordingTimeoutRef.current = null;
-      mediaRecorderRef.current?.stop();
-      setRecording(false);
-      return;
-    }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      notify("Voice recording is not supported by this browser");
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recordingStreamRef.current = stream;
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-        ? "audio/webm;codecs=opus"
-        : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      const chunks: BlobPart[] = [];
-      recordingStartedAtRef.current = Date.now();
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunks.push(event.data);
-      };
-      recorder.onerror = () => notify("Voice recording failed. Try again.");
-      recorder.onstop = () => {
-        if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
-        recordingTimeoutRef.current = null;
-        const duration = Math.min(120, Math.max(1, Math.round((Date.now() - recordingStartedAtRef.current) / 1000)));
-        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-        stream.getTracks().forEach((track) => track.stop());
-        recordingStreamRef.current = null;
-        mediaRecorderRef.current = null;
-        if (blob.size > 0) void sendChatMedia(blob, "voice-message.webm", duration);
-      };
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      recordingTimeoutRef.current = setTimeout(() => {
-        if (recorder.state === "recording") {
-          recorder.stop();
-          setRecording(false);
-          notify("Voice message reached the 120-second limit and was sent");
-        }
-      }, 120_000);
-      setRecording(true);
-    } catch {
-      notify("Microphone permission is required to record a voice message");
-    }
-  }
-
   async function toggleRiderAvailability() {
     if (!savedToken || availabilityUpdating) return;
     setAvailabilityUpdating(true);
@@ -481,7 +150,7 @@ export default function RiderPanelPage() {
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error ?? "Could not update availability");
       setOnline(result.isOnline);
-      notify(result.isOnline ? "You are now online and can receive custom requests" : "You are now offline");
+      notify(result.isOnline ? "You are now online and can receive deliveries" : "You are now offline");
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not update availability");
     } finally {
@@ -545,23 +214,6 @@ export default function RiderPanelPage() {
       await loadOrders();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not update delivery status");
-    }
-  }
-
-  async function updateCustomRequest(requestId: string, action: "accept" | "complete") {
-    if (!savedToken) return;
-    try {
-      const response = await fetch(`${API_URL}/rider/requests/${requestId}/${action}`, {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${savedToken}` },
-        ...(action === "accept" ? { body: JSON.stringify({}) , headers: { "Content-Type": "application/json", Authorization: `Bearer ${savedToken}` } } : {}),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error ?? `Could not ${action} custom request`);
-      notify(action === "accept" ? "Accepted custom request!" : "Marked custom request completed!");
-      await loadOrders();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : `Could not ${action} custom request`);
     }
   }
 
@@ -739,12 +391,12 @@ export default function RiderPanelPage() {
             </div>
             <div className="rounded-xl border border-divider bg-canvas p-3">
               <p className="text-xs font-extrabold text-ink">Sound alerts</p>
-              <p className="mt-1 text-[11px] text-muted">Tap once to test and allow delivery/chat sounds while the Rider app is open.</p>
+              <p className="mt-1 text-[11px] text-muted">Tap once to test and allow delivery sounds while the Rider app is open.</p>
               <button type="button" onClick={() => { playChime("order"); notify("Sound alert test played."); }} className="mt-3 rounded-xl border border-divider bg-white px-4 py-2 text-xs font-extrabold text-iris">Test sound</button>
             </div>
             <div className="rounded-xl border border-divider bg-canvas p-3">
               <p className="text-xs font-extrabold text-ink">Background notifications</p>
-              <p className="mt-1 text-[11px] text-muted">Receive delivery and customer chat alerts even when this tab is closed.</p>
+              <p className="mt-1 text-[11px] text-muted">Receive delivery alerts even when this tab is closed.</p>
               <button type="button" disabled={pushBusy} onClick={() => void togglePushNotifications()} className="mt-3 rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white">{pushBusy ? "Updating…" : pushEnabled ? "Disable push notifications" : "Enable push notifications"}</button>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -760,81 +412,8 @@ export default function RiderPanelPage() {
               try { window.localStorage.removeItem("omino_rider_token"); window.sessionStorage.removeItem("omino_rider_token"); } catch {}
               activeRiderTokenRef.current = null;
               setSavedToken(null);
-              closeChat();
             }} className="w-full rounded-xl bg-[#17152B] px-4 py-3 text-xs font-extrabold text-white">Sign out</button>
           </section>
-        ) : riderTab === "requests" ? (
-          customRequests.length === 0 ? (
-            <div className="rounded-2xl border border-divider bg-white p-10 text-center">
-              <div className="text-4xl">⚡</div>
-              <p className="mt-2 text-sm font-bold text-ink">
-                No custom requests right now
-              </p>
-              <p className="mt-1 text-xs text-muted">
-                When nearby customers submit a custom text/photo request, it will appear here.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {customRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="space-y-2.5 rounded-2xl border border-[#F8CB46] bg-white p-4 shadow-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-[#FEF7E0] px-2.5 py-0.5 text-[10px] font-black uppercase text-ink">
-                      ⚡ {req.status} · Pincode {req.pincode}
-                    </span>
-                    <span className="text-[11px] font-bold text-muted">
-                      {new Date(req.createdAt).toLocaleTimeString()}
-                    </span>
-                  </div>
-                  <p className="text-sm font-bold text-ink">
-                    {req.description}
-                  </p>
-                  {req.imageDataUrl && (
-                    <img
-                      src={req.imageDataUrl}
-                      alt="Customer attachment"
-                      className="max-h-48 rounded-xl border border-zinc-200 object-contain"
-                    />
-                  )}
-                  <div className="text-xs text-muted">
-                    {req.addressLine && <span>📍 {req.addressLine} · </span>}
-                    {req.customerPhone && <span>📞 {req.customerPhone}</span>}
-                  </div>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {req.status === "accepted" && req.assignedRiderPhone && (
-                      <button type="button" onClick={() => openChat(req)}
-                        className="rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white">
-                        💬 Chat with customer{(unreadByRequest[req.id] ?? 0) > 0 ? ` · ${unreadByRequest[req.id]} new` : ""}
-                      </button>
-                    )}
-
-                    {req.status === "dispatched" && (
-                      <button
-                        type="button"
-                        disabled={!online}
-                        onClick={() => void updateCustomRequest(req.id, "accept")}
-                        className="rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-ink disabled:cursor-not-allowed"
-                      >
-                        {online ? "✅ Accept Request" : "Go online to accept"}
-                      </button>
-                    )}
-                    {req.status === "accepted" && (
-                      <button
-                        type="button"
-                        onClick={() => void updateCustomRequest(req.id, "complete")}
-                        className="rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white"
-                      >
-                        🎉 Mark Completed
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )
         ) : loading && orders.length === 0 ? (
           <div className="h-48 animate-pulse rounded-2xl bg-zinc-200" />
         ) : activeDeliveries.length === 0 ? (
@@ -960,15 +539,10 @@ export default function RiderPanelPage() {
       </main>
 
       <nav aria-label="Rider navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-divider bg-white/95 shadow-[0_-8px_24px_rgba(20,24,31,0.06)] backdrop-blur">
-        <div className="mx-auto grid max-w-3xl grid-cols-3 px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2">
+        <div className="mx-auto grid max-w-3xl grid-cols-2 px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2">
           <button type="button" aria-current={riderTab === "orders" ? "page" : undefined} onClick={() => setRiderTab("orders")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "orders" ? "bg-lavender text-iris" : "text-muted hover:bg-canvas"}`}>
             <span className="text-xl leading-none">📦</span>
             <span>Orders</span>
-          </button>
-          <button type="button" aria-current={riderTab === "requests" ? "page" : undefined} onClick={() => setRiderTab("requests")} className={`relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "requests" ? "bg-lavender text-iris" : "text-muted hover:bg-canvas"}`}>
-            <span className="text-xl leading-none">💬</span>
-            <span>Custom Requests</span>
-            {customRequests.filter((request) => request.status !== "completed" && request.status !== "cancelled").length > 0 && <span className="absolute right-5 top-1 h-2 w-2 rounded-full bg-[#F8CB46]" />}
           </button>
           <button type="button" aria-current={riderTab === "account" ? "page" : undefined} onClick={() => setRiderTab("account")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "account" ? "bg-lavender text-iris" : "text-muted hover:bg-canvas"}`}>
             <span className="text-xl leading-none">👤</span>
@@ -977,57 +551,6 @@ export default function RiderPanelPage() {
         </div>
       </nav>
 
-      {chatRequest && (
-        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-          <section className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
-            <header className="flex items-center justify-between border-b border-divider p-4">
-              <div><h2 className="font-extrabold text-ink">Customer chat</h2><p className="text-[11px] text-muted">Custom request · {chatRequest.id.slice(0,8)}</p></div>
-              <button type="button" aria-label="Close chat" onClick={closeChat} className="rounded-lg px-3 py-2 text-sm font-bold text-muted">✕</button>
-            </header>
-            <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-canvas p-4">
-              {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-muted">No messages yet. Message the customer with an update.</p> :
-                chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "rider" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-iris p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-divider bg-white p-3 text-ink"}>
-                  {msg.mediaType === "image" && msg.mediaUrl ? <a href={chatMediaUrls[msg.id] ?? undefined} target="_blank" rel="noreferrer"><img src={chatMediaUrls[msg.id] ?? ""} alt="Chat attachment" className="mb-2 max-h-64 max-w-full rounded-xl object-contain" /></a> : null}
-                  {msg.mediaType === "audio" && msg.mediaUrl ? <audio controls preload="metadata" src={chatMediaUrls[msg.id]} className="mb-2 max-w-full" /> : null}
-                  {msg.message ? <p className="whitespace-pre-wrap text-sm">{msg.message}</p> : null}
-                  <p className="mt-1 text-right text-[9px]">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "rider" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
-                </div>)}
-              <div ref={chatEndRef} />
-            </div>
-            <div className="border-t border-divider px-3 pt-3">
-              <button type="button" onClick={() => setProductFinderOpen((open) => !open)} className="text-xs font-extrabold text-iris">
-                {productFinderOpen ? "− Hide product suggestions" : "+ Share a product and price"}
-              </button>
-              {productFinderOpen && <div className="mt-2 space-y-2">
-                <form onSubmit={(event) => { event.preventDefault(); void searchChatProducts(); }} className="flex gap-2">
-                  <input value={productQuery} onChange={(event) => setProductQuery(event.target.value)} placeholder="Search OMINO products…" className="min-w-0 flex-1 rounded-xl border border-divider px-3 py-2 text-xs outline-none focus:border-iris" />
-                  <button type="submit" disabled={!productQuery.trim() || productSearchLoading} className="rounded-xl bg-lavender px-3 py-2 text-xs font-extrabold text-iris">{productSearchLoading ? "…" : "Search"}</button>
-                </form>
-                {chatProducts.length > 0 && <div className="max-h-48 space-y-2 overflow-y-auto">
-                  {chatProducts.map((product) => <div key={product.id} className="flex items-center gap-2 rounded-xl border border-divider p-2">
-                    <img src={product.imageUrl?.startsWith("http") ? product.imageUrl : `${API_URL}${product.imageUrl ?? ""}`} alt="" className="h-12 w-12 rounded-lg bg-canvas object-contain" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-extrabold text-ink">{product.emoji} {product.name}</p>
-                      <p className="truncate text-[10px] text-muted">{product.brand} · {product.unit}</p>
-                      <p className="text-xs font-black text-iris">{formatInr(product.pricePaise)} {product.mrpPaise > product.pricePaise && <span className="ml-1 font-normal text-muted line-through">{formatInr(product.mrpPaise)}</span>}</p>
-                    </div>
-                    <button type="button" onClick={() => void sendProductSuggestion(product)} disabled={chatSending} className="rounded-lg bg-iris px-2.5 py-2 text-[10px] font-extrabold text-white">Send</button>
-                  </div>)}
-                </div>}
-                {!productSearchLoading && productQuery.trim() && chatProducts.length === 0 && <p className="text-[10px] text-muted">No matching products yet. Try another name.</p>}
-              </div>}
-            </div>
-            <form onSubmit={sendChatMessage} className="flex flex-wrap items-center gap-2 border-t border-divider p-3">
-              <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message customer…" className="min-w-0 grow basis-full sm:basis-40 rounded-xl border border-divider px-3 py-2 text-sm outline-none focus:border-iris" />
-              <button type="button" onClick={() => photoInputRef.current?.click()} disabled={mediaUploading || recording} aria-label="Attach photo" title="Attach photo" className="rounded-xl border border-divider px-3 py-2 text-lg">📷</button>
-              <button type="button" onClick={() => void toggleVoiceRecording()} disabled={mediaUploading} aria-label={recording ? "Stop recording" : "Record voice message"} title={recording ? "Stop and send recording" : "Record voice message"} className={`rounded-xl px-3 py-2 text-lg ${recording ? "bg-red-100 text-red-700" : "border border-divider"}`}>{recording ? "⏹" : "🎙️"}</button>
-              <button disabled={!chatDraft.trim() || chatSending || mediaUploading || recording} className="rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white">{chatSending ? "Sending…" : "Send"}</button>
-              <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void sendChatMedia(file, file.name); event.currentTarget.value = ""; }} />
-            </form>
-            {(recording || mediaUploading) && <p className="border-t border-divider px-4 pb-3 text-[11px] font-semibold text-iris">{recording ? "● Recording… tap stop to send" : "Uploading attachment…"}</p>}
-          </section>
-        </div>
-      )}
       {toast && (
         <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold text-white shadow-lg">
           {toast}

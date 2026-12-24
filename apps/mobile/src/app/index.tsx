@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { detectAddress } from "../lib/detectAddress";
 import {
   Alert,
-  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -32,15 +31,6 @@ const SEARCH_HINTS = [
 
 const QUICK_PINCODES = ["533001", "560034", "560038", "560095", "560102"];
 type QuickFilter = "all" | "under_99" | "high_discount";
-
-const ONE_CLICK_HUBS = [
-  { label: "Groceries", slug: "fruits-veg" },
-  { label: "Medicines", slug: "medicines-pharmacy" },
-  { label: "Hot Food", slug: "hot-food-meals" },
-  { label: "Dairy & Bakery", slug: "dairy" },
-  { label: "Personal Care", slug: "personal-care" },
-  { label: "Home Needs", slug: "cleaning" },
-];
 
 const TRUST_ITEMS = [
   { icon: "Zap", title: "10-Min Crate Delivery", sub: "Packed fresh at your nearest OMINO store" },
@@ -88,35 +78,6 @@ export default function HomeScreen() {
   const here = detected?.pin === pincode ? detected : null;
   const [locationMessage, setLocationMessage] = useState("");
 
-  const [conciergeOpen, setConciergeOpen] = useState(false);
-  const [conciergeNote, setConciergeNote] = useState("");
-  const [conciergePhone, setConciergePhone] = useState("");
-  const [conciergeBusy, setConciergeBusy] = useState(false);
-  const [conciergeError, setConciergeError] = useState("");
-  const [conciergeSent, setConciergeSent] = useState("");
-
-  async function submitConcierge() {
-    if (conciergeBusy) return;
-    setConciergeSent("");
-    const description = conciergeNote.trim();
-    const contactPhone = conciergePhone.trim() || user?.phone || "";
-    if (description.length < 3) return setConciergeError("Describe your request in at least 3 characters.");
-    if (contactPhone.replace(/\D/g, "").length < 6) return setConciergeError("Enter a phone number for the rider.");
-    setConciergeBusy(true);
-    setConciergeError("");
-    try {
-      const { request } = await api.createCustomRequest({ description, contactPhone, pincode });
-      if (!request?.id) throw new Error("No confirmation received. Check your requests before retrying.");
-      setConciergeSent(request.nearbyRidersCount > 0
-        ? "Request saved and available to nearby riders."
-        : "Request saved. Waiting for a rider in your area.");
-      setConciergeNote("");
-    } catch (cause) {
-      setConciergeError(cause instanceof Error ? cause.message : "Could not send the request.");
-    } finally {
-      setConciergeBusy(false);
-    }
-  }
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -408,68 +369,6 @@ export default function HomeScreen() {
           </View>
         ) : (
           <>
-            {/* Hero banner (web Storefront hero) */}
-            <View style={styles.hero}>
-              <View style={styles.heroGlow} />
-              <View style={styles.heroBadge}>
-                <Text style={styles.heroBadgeText}>
-                  <Icon name="Zap" color={OminoTheme.lavender} size={12} /> ONE CLICK · MANY SOLUTIONS · {home?.storeName ?? "OMINO"}
-                </Text>
-              </View>
-              <Text style={styles.heroTitle}>
-                Groceries, Medicines, Hot Food &amp; More in 10 mins
-              </Text>
-              <Text style={styles.heroSub}>
-                One call or one click for everything you need — fresh farm groceries, urgent
-                pharmacy care, hot meals &amp; daily essentials.
-              </Text>
-              <View style={styles.heroButtons}>
-                <Pressable
-                  onPress={() =>
-                    openCategory(home?.categories.find((c) => c.slug === "medicines-pharmacy"))
-                  }
-                  style={styles.heroBtnLight}
-                >
-                  <Text style={styles.heroBtnGreenText}><Icon name="Pill" size={12} /> Medicines</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() =>
-                    openCategory(home?.categories.find((c) => c.slug === "hot-food-meals"))
-                  }
-                  style={styles.heroBtnLight}
-                >
-                  <Text style={styles.heroBtnDarkText}><Icon name="Utensils" size={12} /> Hot Food</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setConciergeSent("");
-                    setConciergeOpen(true);
-                  }}
-                  style={styles.heroBtnDark}
-                >
-                  <Text style={styles.heroBtnDarkOnDarkText}><Icon name="Phone" color="#fff" /> 1-Call Concierge</Text>
-                </Pressable>
-              </View>
-            </View>
-
-            {/* One-Click Solutions strip */}
-            <View style={styles.solutionsCard}>
-              <Text style={styles.solutionsLabel}>ONE CLICK SOLUTIONS:</Text>
-              <View style={styles.chipsWrap}>
-                {ONE_CLICK_HUBS.map((hub) => (
-                  <Pressable
-                    key={hub.slug}
-                    onPress={() => openCategory(home?.categories.find((c) => c.slug === hub.slug))}
-                    style={styles.solutionChip}
-                  >
-                    <Text style={styles.solutionChipText}>{hub.label}</Text>
-                  </Pressable>
-                ))}
-                <Pressable onPress={() => router.push("/request")} style={styles.customRequestBtn}>
-                  <Text style={styles.customRequestText}><Icon name="Zap" color={OminoTheme.lavender} /> Custom Request</Text>
-                </Pressable>
-              </View>
-            </View>
 
             {/* Banners */}
             {home?.banners && home.banners.length > 0 && (
@@ -768,60 +667,6 @@ export default function HomeScreen() {
         </View>
       </Modal>
 
-      {/* 1-Call Concierge modal */}
-      <Modal visible={conciergeOpen} transparent animationType="fade" onRequestClose={() => setConciergeOpen(false)}>
-        <View style={styles.conciergeBackdrop}>
-          <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flexGrow: 0, width: "100%", maxWidth: 440 }} contentContainerStyle={styles.conciergeCard}>
-            <View style={styles.modalHeader}>
-              <View style={styles.conciergeBadge}>
-                <Text style={styles.conciergeBadgeText}><Icon name="Sparkles" size={12} /> ONE CALL · MANY SOLUTIONS</Text>
-              </View>
-              <Pressable onPress={() => setConciergeOpen(false)}>
-                <Text style={styles.modalClose}>✕</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.conciergeTitle}>OMINO 1-Call &amp; Custom Concierge</Text>
-            <Text style={styles.conciergeText}>
-              Need medicines, hot meals, groceries, or urgent errands together? Call our 10-min desk
-              or type your list below.
-            </Text>
-            <Pressable
-              onPress={() => Linking.openURL("tel:+918045680100").catch(() => undefined)}
-              style={styles.conciergeCallBtn}
-            >
-              <Text style={styles.conciergeCallText}><Icon name="Phone" color="#fff" /> Call OMINO Express (+91 80 4568 0100)</Text>
-            </Pressable>
-            <View style={styles.conciergeDivider} />
-            <Text style={styles.conciergeLabel}>Or send a 1-click custom request:</Text>
-            <TextInput
-              value={conciergePhone || user?.phone || ""} onChangeText={setConciergePhone}
-              accessibilityLabel="Rider contact phone" keyboardType="phone-pad" maxLength={20}
-              placeholder="Phone for rider" placeholderTextColor="#706D83" editable={!conciergeBusy}
-              style={[styles.conciergeInput, { minHeight: 44, height: 44 }]}
-            />
-            <TextInput
-              value={conciergeNote} maxLength={500} editable={!conciergeBusy}
-              onChangeText={text => { setConciergeNote(text); setConciergeSent(""); }}
-              multiline
-              placeholder="e.g. Dolo 650 + 1L Nandini Milk + Veg Biryani Bowl"
-              placeholderTextColor="#A1A1AA"
-              style={styles.conciergeInput}
-            />
-            <Pressable
-              accessibilityRole="button" disabled={conciergeBusy} onPress={submitConcierge}
-              style={styles.conciergeSendBtn}
-            >
-              <Text style={styles.conciergeSendText}>{conciergeBusy ? "Sending…" : "Send request"}</Text>
-            </Pressable>
-            {!!conciergeError && <Text accessibilityRole="alert" style={{ color: "#ad203e" }}>{conciergeError}</Text>}
-            {!!conciergeSent && (
-              <Text style={styles.conciergeSuccess}>
-                {conciergeSent}
-              </Text>
-            )}
-          </ScrollView>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
@@ -921,67 +766,6 @@ const styles = StyleSheet.create({
   warnText: { fontSize: 13, color: "#92400E" },
   warnBtn: { alignSelf: "flex-start", borderRadius: 8, backgroundColor: "#78350F", paddingHorizontal: 12, paddingVertical: 6 },
   warnBtnText: { fontSize: 12, fontWeight: "700", color: "#FFFFFF" },
-
-  hero: {
-    overflow: "hidden",
-    borderRadius: 16,
-    backgroundColor: "#0C831F",
-    padding: 24,
-    gap: 8,
-  },
-  heroGlow: {
-    position: "absolute",
-    right: -40,
-    top: -40,
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    backgroundColor: "#23A838",
-    opacity: 0.55,
-  },
-  heroBadge: {
-    alignSelf: "flex-start",
-    borderRadius: 999,
-    backgroundColor: OminoTheme.midnight,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  heroBadgeText: { fontSize: 10, fontWeight: "900", letterSpacing: 0.5, color: OminoTheme.lavender },
-  heroTitle: { fontSize: 24, lineHeight: 30, fontWeight: "900", letterSpacing: -0.3, color: "#FFFFFF", marginTop: 4 },
-  heroSub: { fontSize: 13, lineHeight: 19, color: "rgba(255,255,255,0.9)" },
-  heroButtons: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
-  heroBtnLight: { borderRadius: 12, backgroundColor: "#FFFFFF", paddingHorizontal: 14, paddingVertical: 9 },
-  heroBtnDark: { borderRadius: 12, backgroundColor: OminoTheme.midnight, paddingHorizontal: 14, paddingVertical: 9 },
-  heroBtnGreenText: { fontSize: 12, fontWeight: "800", color: OminoTheme.primary },
-  heroBtnDarkText: { fontSize: 12, fontWeight: "800", color: OminoTheme.ink },
-  heroBtnDarkOnDarkText: { fontSize: 12, fontWeight: "800", color: "#FFFFFF" },
-
-  solutionsCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E7ECF0",
-    backgroundColor: "#FFFFFF",
-    padding: 12,
-    gap: 8,
-  },
-  solutionsLabel: { fontSize: 11, fontWeight: "900", letterSpacing: 0.6, color: OminoTheme.primary, paddingHorizontal: 4 },
-  chipsWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  solutionChip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#E7ECF0",
-    backgroundColor: "#F8FAFC",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  solutionChipText: { fontSize: 12, fontWeight: "700", color: OminoTheme.ink },
-  customRequestBtn: {
-    borderRadius: 999,
-    backgroundColor: OminoTheme.midnight,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  customRequestText: { fontSize: 12, fontWeight: "800", color: OminoTheme.lavender },
 
   bannerCard: {
     flexDirection: "row",
@@ -1189,49 +973,4 @@ const styles = StyleSheet.create({
   pinChipText: { fontSize: 12, fontWeight: "600", color: "#3F3F46" },
   pinChipTextActive: { color: OminoTheme.primary },
 
-  conciergeBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 16,
-  },
-  conciergeCard: {
-    width: "100%",
-    maxWidth: 440,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E7ECF0",
-    backgroundColor: "#FFFFFF",
-    padding: 20,
-    gap: 10,
-  },
-  conciergeBadge: { borderRadius: 999, backgroundColor: OminoTheme.primarySoft, paddingHorizontal: 10, paddingVertical: 4 },
-  conciergeBadgeText: { fontSize: 10, fontWeight: "900", color: OminoTheme.primary },
-  conciergeTitle: { fontSize: 18, fontWeight: "900", color: OminoTheme.ink },
-  conciergeText: { fontSize: 12, lineHeight: 18, color: OminoTheme.mutedSoft },
-  conciergeCallBtn: { borderRadius: 12, backgroundColor: OminoTheme.primary, paddingVertical: 12, alignItems: "center" },
-  conciergeCallText: { fontSize: 13, fontWeight: "800", color: "#FFFFFF" },
-  conciergeDivider: { height: 1, backgroundColor: "#F4F4F5", marginVertical: 4 },
-  conciergeLabel: { fontSize: 12, fontWeight: "700", color: OminoTheme.ink },
-  conciergeInput: {
-    minHeight: 76,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E4E4E7",
-    padding: 10,
-    fontSize: 13,
-    textAlignVertical: "top",
-    color: OminoTheme.ink,
-  },
-  conciergeSendBtn: { borderRadius: 12, backgroundColor: OminoTheme.midnight, paddingVertical: 11, alignItems: "center" },
-  conciergeSendText: { fontSize: 12, fontWeight: "900", color: "#FFFFFF" },
-  conciergeSuccess: {
-    borderRadius: 12,
-    backgroundColor: OminoTheme.primarySoft,
-    padding: 10,
-    fontSize: 12,
-    fontWeight: "700",
-    color: OminoTheme.primaryStrong,
-  },
 });

@@ -4,7 +4,7 @@ import { palette, PartnerButton, PartnerLogin, PartnerNav } from "@/components/P
 import { deliveryDirections, type LatLng } from "@omino/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
-import { Alert, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
 import { registerNativePush, unregisterNativePush } from "@/lib/native-push";
 
@@ -16,18 +16,6 @@ type RiderOrder = {
   customerPhone?: string; customerName?: string | null;
   items?: { productId: string; name: string; emoji?: string; unit?: string; quantity: number }[];
 };
-type RiderRequest = {
-  id: string; status: string; pincode: string; description: string;
-  imageDataUrl?: string | null; addressLine?: string | null;
-  customerPhone?: string | null; createdAt: string;
-};
-type RiderChatMessage = {
-  id: string;
-  message: string;
-  senderRole: "customer" | "rider" | "admin";
-  readAt?: string | null;
-  createdAt: string;
-};
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
 
@@ -37,8 +25,7 @@ export default function RiderApp() {
   const [token, setToken] = useState<string | null>(null);
   const [riderName, setRiderName] = useState("");
   const [orders, setOrders] = useState<RiderOrder[]>([]);
-  const [requests, setRequests] = useState<RiderRequest[]>([]);
-  const [activeTab, setActiveTab] = useState<"orders" | "requests" | "account">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "account">("orders");
   const [online, setOnline] = useState(false);
   const [updating, setUpdating] = useState(false);
   const availabilityVersion = useRef(0);
@@ -47,11 +34,6 @@ export default function RiderApp() {
   const [error, setError] = useState("");
   const [gpsStatus, setGpsStatus] = useState("Waiting for an active delivery");
   const [lastLocationAt, setLastLocationAt] = useState<string | null>(null);
-  const [chatRequestId, setChatRequestId] = useState<string | null>(null);
-  const [chatMessages, setChatMessages] = useState<RiderChatMessage[]>([]);
-  const [chatDraft, setChatDraft] = useState("");
-  const [chatSending, setChatSending] = useState(false);
-  const chatPollInFlightRef = useRef<string | null>(null);
   const activeTokenRef = useRef<string | null>(null);
   const refreshesRef = useRef(new Map<string, Promise<void>>());
 
@@ -61,23 +43,15 @@ export default function RiderApp() {
 
     const refresh = (async () => {
       const version = availabilityVersion.current;
-      const [orderResponse, requestResponse] = await Promise.all([
-        fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${auth}` } }),
-        fetch(`${API_URL}/rider/requests`, { headers: { Authorization: `Bearer ${auth}` } }),
-      ]);
-      const [orderData, requestData] = await Promise.all([
-        orderResponse.json().catch(() => ({})),
-        requestResponse.json().catch(() => ({})),
-      ]);
+      const orderResponse = await fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${auth}` } });
+      const orderData = await orderResponse.json().catch(() => ({}));
       if (!orderResponse.ok) throw new Error(orderData.error ?? "Unable to load assigned orders");
-      if (!requestResponse.ok) throw new Error(requestData.error ?? "Unable to load custom requests");
       // Ignore responses from a session that has since signed out or changed.
       if (activeTokenRef.current !== auth) return;
       if (version === availabilityVersion.current && typeof orderData.isOnline === "boolean") {
         setOnline(orderData.isOnline);
       }
       setOrders(orderData.orders ?? []);
-      setRequests(requestData.requests ?? []);
     })();
 
     refreshesRef.current.set(auth, refresh);
@@ -114,69 +88,6 @@ export default function RiderApp() {
     const timer = setInterval(() => refreshWorkspace(token).catch(e => setError(e instanceof Error ? e.message : "Refresh failed")), 5000);
     return () => clearInterval(timer);
   }, [token, online, refreshWorkspace]);
-
-  const chatRequestIsActive = activeTab === "requests" && requests.some(item => item.id === chatRequestId && item.status === "accepted");
-  useEffect(() => {
-    if (!token || !chatRequestId || !chatRequestIsActive) return;
-    let cancelled = false;
-    const loadMessages = async () => {
-      if (chatPollInFlightRef.current === chatRequestId) return;
-      chatPollInFlightRef.current = chatRequestId;
-      try {
-        const response = await fetch(`${API_URL}/rider/requests/${chatRequestId}/messages`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error ?? "Unable to load request chat");
-        if (cancelled || activeTokenRef.current !== token) return;
-        const messages = (data.messages ?? []) as RiderChatMessage[];
-        const readResponse = await fetch(`${API_URL}/rider/requests/${chatRequestId}/messages/read`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!readResponse.ok) {
-          const readData = await readResponse.json().catch(() => ({}));
-          throw new Error(readData.error ?? "Unable to mark messages as read");
-        }
-        if (!cancelled && activeTokenRef.current === token) setChatMessages(messages);
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Unable to refresh request chat");
-      } finally {
-        if (chatPollInFlightRef.current === chatRequestId) chatPollInFlightRef.current = null;
-      }
-    };
-    void loadMessages();
-    const timer = setInterval(() => void loadMessages(), 3000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      if (chatPollInFlightRef.current === chatRequestId) chatPollInFlightRef.current = null;
-    };
-  }, [token, chatRequestId, chatRequestIsActive]);
-
-  async function sendChatMessage() {
-    const message = chatDraft.trim();
-    if (!token || !chatRequestId || !message || chatSending) return;
-    setChatSending(true);
-    setError("");
-    try {
-      const response = await fetch(`${API_URL}/rider/requests/${chatRequestId}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ message }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? "Unable to send message");
-      if (activeTokenRef.current === token) {
-        setChatDraft("");
-        setChatMessages((current) => [...current, data.message as RiderChatMessage]);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to send message");
-    } finally {
-      setChatSending(false);
-    }
-  }
 
   async function signIn() {
     setBusy(true); setError("");
@@ -227,22 +138,6 @@ export default function RiderApp() {
     } else await perform();
   }
 
-  async function updateRequest(request: RiderRequest, action: "accept" | "complete") {
-    if (!token) return;
-    setBusy(true); setError("");
-    try {
-      const response = await fetch(`${API_URL}/rider/requests/${request.id}/${action}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        ...(action === "accept" ? { body: JSON.stringify({}) } : {}),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? `Unable to ${action} request`);
-      await refreshWorkspace(token);
-    } catch (e) { setError(e instanceof Error ? e.message : "Request update failed"); }
-    finally { setBusy(false); }
-  }
-
   async function toggleAvailability() {
     if (!token || updating) return;
     setUpdating(true);
@@ -268,8 +163,7 @@ export default function RiderApp() {
     if (token) { await unregisterNativePush("rider", token); await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined); }
     await mobileStorage.setToken(null);
     await mobileStorage.setRiderName(null);
-    setActiveTab("orders"); setOnline(false); setLastLocationAt(""); setToken(null); setOrders([]); setRequests([]); setRiderName("");
-    setChatRequestId(null); setChatMessages([]); setChatDraft("");
+    setActiveTab("orders"); setOnline(false); setLastLocationAt(""); setToken(null); setOrders([]); setRiderName("");
   }
 
   const activeOrders = orders.filter(order => order.status !== "delivered" && order.status !== "cancelled");
@@ -390,53 +284,14 @@ export default function RiderApp() {
           </View>
         ) : (
           <View style={styles.toolbar}>
-            <Text style={styles.heading}>{activeTab === "orders" ? "Deliveries" : "Requests"}</Text>
+            <Text style={styles.heading}>Deliveries</Text>
             <PartnerButton secondary label="Refresh" onPress={() => {
               setError("");
               refreshWorkspace(token).catch(e => setError(e.message));
             }} />
           </View>
         )}
-        {activeTab === "account" ? null : activeTab === "requests" ? (
-          requests.length === 0 ? <Text style={styles.empty}>No custom requests right now.</Text> :
-          requests.map(request => (
-            <View key={request.id} style={styles.order}>
-              <Text style={styles.requestBadge}>⚡ {request.status.toUpperCase()} · PIN {request.pincode}</Text>
-              <Text style={styles.address}>{request.description}</Text>
-              {request.imageDataUrl ? <Image source={{ uri: request.imageDataUrl }} style={styles.requestImage} resizeMode="contain" /> : null}
-              {!!request.addressLine && <Text style={styles.muted}>📍 {request.addressLine}</Text>}
-              {!!request.customerPhone && <Pressable accessibilityRole="button" onPress={() => Linking.openURL(`tel:${request.customerPhone}`)}><Text style={styles.link}>📞 {request.customerPhone}</Text></Pressable>}
-              <Text style={styles.muted}>{new Date(request.createdAt).toLocaleString()}</Text>
-              <View style={styles.requestActions}>
-                {request.status === "dispatched" && <PartnerButton disabled={busy || !online} onPress={() => updateRequest(request, "accept")} label={online ? "Accept request" : "Go online to accept"} />}
-                {request.status === "accepted" && <Pressable accessibilityRole="button" onPress={() => {
-                  setChatMessages([]);
-                  setChatDraft("");
-                  setChatRequestId(current => current === request.id ? null : request.id);
-                }} style={styles.secondary}><Text style={styles.secondaryText}>{chatRequestId === request.id ? "Close chat" : "Chat with customer"}</Text></Pressable>}
-                {request.status === "accepted" && <PartnerButton disabled={busy} onPress={() => updateRequest(request, "complete")} label="Mark completed" />}
-              </View>
-              {chatRequestId === request.id && request.status === "accepted" && (
-                <View style={styles.chatPanel}>
-                  <Text style={styles.chatHeading}>Customer chat</Text>
-                  <ScrollView style={styles.chatMessages} nestedScrollEnabled>
-                    {chatMessages.length === 0 ? <Text style={styles.muted}>No messages yet. Send an update to the customer.</Text> : chatMessages.map(item => (
-                      <View key={item.id} style={[styles.chatBubble, item.senderRole === "rider" ? styles.chatBubbleOwn : styles.chatBubbleOther]}>
-                        <Text style={styles.chatSender}>{item.senderRole === "rider" ? "You" : item.senderRole === "admin" ? "OMINO support" : "Customer"}</Text>
-                        <Text style={styles.chatMessage}>{item.message}</Text>
-                        <Text style={styles.chatTime}>{new Date(item.createdAt).toLocaleTimeString()}</Text>
-                      </View>
-                    ))}
-                  </ScrollView>
-                  <View style={styles.chatComposer}>
-                    <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message the customer…" placeholderTextColor={palette.muted} style={[styles.input, styles.chatInput]} multiline maxLength={1000} />
-                    <PartnerButton disabled={chatSending || !chatDraft.trim()} onPress={sendChatMessage} label={chatSending ? "Sending…" : "Send"} />
-                  </View>
-                </View>
-              )}
-            </View>
-          ))
-        ) : activeOrders.length === 0 ? <Text style={styles.empty}>No active deliveries right now.</Text> :
+        {activeTab === "account" ? null : activeOrders.length === 0 ? <Text style={styles.empty}>No active deliveries right now.</Text> :
           activeOrders.map(order => (
             <View key={order.id} style={styles.order}>
               <Text style={styles.orderTitle}>Order #{order.id.slice(0, 8)} · {order.customerName ?? "OMINO customer"}</Text>
@@ -462,7 +317,6 @@ export default function RiderApp() {
       </ScrollView>
       <PartnerNav current={activeTab} onSelect={setActiveTab} items={[
         { id: "orders", label: `Deliveries (${activeOrders.length})` },
-        { id: "requests", label: `Requests (${requests.filter(r => !["completed", "cancelled"].includes(r.status)).length})` },
         { id: "account", label: "Account" },
       ]} />
     </SafeAreaView>
@@ -492,20 +346,20 @@ const styles = StyleSheet.create({
   address: { color: "#52525B", lineHeight: 20 },
   amount: { color: palette.iris, fontSize: 20, fontWeight: "900" },
   empty: { color: "#52525B", backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: palette.divider, padding: 20, borderRadius: 16, textAlign: "center" },
-  requestBadge: { color: palette.iris, fontWeight: "900", fontSize: 11 },
-  requestImage: { width: "100%", height: 180, borderRadius: 12, backgroundColor: palette.canvas },
-  requestActions: { gap: 8 },
-  chatPanel: { backgroundColor: palette.canvas, borderRadius: 12, padding: 12, gap: 10, borderWidth: 1, borderColor: palette.divider },
-  chatHeading: { color: palette.ink, fontWeight: "900", fontSize: 14 },
-  chatMessages: { maxHeight: 240 },
-  chatBubble: { borderRadius: 10, padding: 10, marginBottom: 8, maxWidth: "92%" },
-  chatBubbleOwn: { backgroundColor: palette.lavender, alignSelf: "flex-end" },
-  chatBubbleOther: { backgroundColor: "#FFFFFF", alignSelf: "flex-start", borderWidth: 1, borderColor: palette.divider },
-  chatSender: { color: palette.iris, fontSize: 10, fontWeight: "900", marginBottom: 3 },
-  chatMessage: { color: palette.ink, fontSize: 13, lineHeight: 18 },
-  chatTime: { color: palette.muted, fontSize: 12, marginTop: 4, textAlign: "right" },
-  chatComposer: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
-  chatInput: { flex: 1, minHeight: 48, maxHeight: 100, textAlignVertical: "top" },
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   secondary: { minHeight: 48, borderWidth: 1, borderColor: palette.field, padding: 13, borderRadius: 12, alignItems: "center", backgroundColor: "#FFFFFF" },
   secondaryText: { color: palette.ink, fontWeight: "800" },
   error: { color: "#B42318", backgroundColor: "#FEECEB", padding: 12, borderRadius: 10 },
