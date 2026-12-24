@@ -2,8 +2,6 @@
 
 import {
   Bike,
-  Gift,
-  Snowflake,
   Zap,
 } from "lucide-react";
 import { Artwork } from "@/components/Artwork";
@@ -520,41 +518,6 @@ export function Storefront() {
                 </div>
               </section>
             )}
-
-            <section className="grid gap-2.5 sm:grid-cols-3">
-              {[
-                {
-                  icon: Zap,
-                  title: "10-Min Crate Delivery",
-                  sub: "Packed fresh at your nearest OMINO store",
-                },
-                {
-                  icon: Snowflake,
-                  title: "Cold-Chain Quality",
-                  sub: "Temperature-controlled dairy & produce",
-                },
-                {
-                  icon: Gift,
-                  title: "Free Delivery ₹199+",
-                  sub: "Plus extra savings with OMINO50 & FIRST20",
-                },
-              ].map((item) => (
-                <div
-                  key={item.title}
-                  className="flex items-center gap-3 rounded-2xl border border-[#E7ECF0] bg-white px-4 py-3"
-                >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ECFDF3] text-lg">
-                    <item.icon size={19} color="#0C831F" />
-                  </span>
-                  <div>
-                    <div className="text-xs font-extrabold text-[#14181F]">
-                      {item.title}
-                    </div>
-                    <div className="text-[11px] text-[#525C6A]">{item.sub}</div>
-                  </div>
-                </div>
-              ))}
-            </section>
 
             {home?.combos && home.combos.length > 0 && quickFilter === "all" && (
               <section className="omino-fade-up space-y-3">

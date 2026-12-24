@@ -32,12 +32,6 @@ const SEARCH_HINTS = [
 const QUICK_PINCODES = ["533001", "560034", "560038", "560095", "560102"];
 type QuickFilter = "all" | "under_99" | "high_discount";
 
-const TRUST_ITEMS = [
-  { icon: "Zap", title: "10-Min Crate Delivery", sub: "Packed fresh at your nearest OMINO store" },
-  { icon: "Snowflake", title: "Cold-Chain Quality", sub: "Temperature-controlled dairy & produce" },
-  { icon: "Gift", title: "Free Delivery ₹199+", sub: "Plus extra savings with OMINO50 & FIRST20" },
-] as const;
-
 /** Customer home screen — mirrors apps/web Storefront mobile view. */
 export default function HomeScreen() {
   const {
@@ -411,21 +405,6 @@ export default function HomeScreen() {
                 </View>
               </View>
             )}
-
-            {/* Trust strip */}
-            <View style={styles.section}>
-              {TRUST_ITEMS.map((item) => (
-                <View key={item.title} style={styles.trustCard}>
-                  <View style={styles.trustIconBox}>
-                    <Icon name={item.icon} size={19} color="#0C831F" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.trustTitle}>{item.title}</Text>
-                    <Text style={styles.trustSub}>{item.sub}</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
 
             {/* Curated Combo Crates */}
             {home?.combos && home.combos.length > 0 && quickFilter === "all" && (
@@ -804,28 +783,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   categoryName: { fontSize: 11, fontWeight: "700", color: OminoTheme.ink, textAlign: "center" },
-
-  trustCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E7ECF0",
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  trustIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: OminoTheme.primarySoft,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  trustTitle: { fontSize: 12, fontWeight: "800", color: OminoTheme.ink },
-  trustSub: { fontSize: 11, color: OminoTheme.mutedSoft, marginTop: 1 },
 
   sectionHeaderRow: {
     flexDirection: "row",
