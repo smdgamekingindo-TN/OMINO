@@ -678,7 +678,7 @@ app.post("/auth/password/forgot", async (c) => {
       return c.json({ error: "Password reset email could not be sent" }, 503);
     }
   }
-  return c.json({ ok: true, message: "If the account exists, password reset instructions will be sent." });
+  return c.json({ ok: true, message: "If the account exists, password reset instructions will be sent. Check your inbox and spam or junk folder." });
 });
 
 app.post("/auth/password/reset", async (c) => {
