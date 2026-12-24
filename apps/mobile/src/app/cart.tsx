@@ -18,7 +18,7 @@ import {
   formatInr,
 } from "@omino/shared";
 import { api } from "@/lib/api";
-import type { Bill } from "@omino/shared";
+import { ApiError, type Bill } from "@omino/shared";
 import { useOmino } from "@/context/OminoContext";
 
 export default function CartScreen() {
@@ -229,6 +229,7 @@ export default function CartScreen() {
       await placeOrder({
         addressId: selectedAddressId,
         paymentMethod: "cod",
+        expectedTotalPaise: bill.grandTotalPaise,
         couponCode: couponCode ?? undefined,
         tipPaise,
       });
@@ -236,6 +237,10 @@ export default function CartScreen() {
       setTipPaise(0);
       router.push("/orders");
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setQuote(null);
+        setQuoteRetry(n => n + 1);
+      }
       setOrderError(e instanceof Error ? e.message : "Could not place order");
     } finally {
       setBusy(false);
