@@ -21,6 +21,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     owner: "arc912",
     name: variant.name,
+    icon: `./assets/omino-${requested}.png`,
     // All app variants share one EAS project; keep its registered slug stable.
     slug: "omino-client",
     scheme: variant.scheme,
@@ -29,6 +30,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: {
       ...config.android,
       package: variant.package,
+      icon: `./assets/omino-${requested}.png`,
+      adaptiveIcon: {
+        foregroundImage: `./assets/omino-${requested}.png`,
+        backgroundColor: "#07391C",
+      },
       googleServicesFile: "./google-services.json",
       versionCode: Number(process.env.OMINO_ANDROID_VERSION_CODE ?? 1),
     },
