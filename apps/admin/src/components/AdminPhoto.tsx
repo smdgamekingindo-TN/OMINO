@@ -7,7 +7,7 @@ export function photoUrl(url: string) {
   return url.startsWith("/") ? API_URL + url : url;
 }
 
-async function preparePhoto(file: File) {
+export async function preparePhoto(file: File) {
   const image = new Image();
   image.src = URL.createObjectURL(file);
   try {

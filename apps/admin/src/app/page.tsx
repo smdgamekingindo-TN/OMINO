@@ -19,6 +19,7 @@ import {
   type RiderProfile,
   type SupportClaim,
 } from "@omino/shared";
+import { ProductImport } from "@/components/ProductImport";
 import { AdminPhoto, CategoryPhoto, photoUrl } from "@/components/AdminPhoto";
 import { API_URL } from "@/lib/api";
 import {
@@ -244,6 +245,7 @@ export default function AdminPage() {
         priceRupees: 149,
         mrpRupees: 199,
         category: "dairy",
+        image: "",
       },
       {
         name: "Paracetamol 650mg",
@@ -254,6 +256,7 @@ export default function AdminPage() {
         priceRupees: 30,
         mrpRupees: 35,
         category: "pain-fever",
+        image: "",
       },
     ]);
     const wb = XLSX.utils.book_new();
@@ -279,61 +282,6 @@ export default function AdminPage() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Riders");
     XLSX.writeFile(wb, "omino-riders-sample.xlsx");
-  }
-
-  async function handleBulkProductsUpload(
-    e: React.ChangeEvent<HTMLInputElement>,
-  ) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setBulkBusy(true);
-    try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
-      const items = rows
-        .map((r) => {
-          const name = String(r.name ?? r.Name ?? "").trim();
-          const priceRupees = Number(
-            r.priceRupees ?? r.price ?? r.Price ?? 0,
-          );
-          const mrpRupees = Number(
-            r.mrpRupees ?? r.mrp ?? r.MRP ?? priceRupees,
-          );
-          return {
-            name,
-            brand: String(r.brand ?? r.Brand ?? "OMINO").trim() || "OMINO",
-            unit: String(r.unit ?? r.Unit ?? "1 pc").trim() || "1 pc",
-            emoji: String(r.emoji ?? r.Emoji ?? "📦").trim() || "📦",
-            tint: String(r.tint ?? r.Tint ?? "#EFEDFF").trim() || "#EFEDFF",
-            pricePaise: Math.max(100, Math.round(priceRupees * 100)),
-            mrpPaise: Math.max(100, Math.round(mrpRupees * 100)),
-            categoryHint: String(
-              r.category ?? r.Category ?? r.categorySlug ?? "",
-            ).trim(),
-          };
-        })
-        .filter((i) => i.name.length >= 2 && i.pricePaise >= 100);
-
-      if (items.length === 0) {
-        throw new Error("No valid product rows found in Excel/CSV");
-      }
-      const res = await adminFetch<{ createdCount: number }>(
-        "/admin/products/bulk",
-        {
-          method: "POST",
-          body: JSON.stringify({ items }),
-        },
-      );
-      notify(`Imported ${res.createdCount} products from Excel!`);
-      loadOverview();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Excel import failed");
-    } finally {
-      setBulkBusy(false);
-    }
   }
 
   async function handleBulkRidersUpload(
@@ -1004,16 +952,8 @@ export default function AdminPage() {
                 >
                   ⬇ Sample Excel
                 </button>
-                <label className="cursor-pointer rounded-xl border border-[#6554D9] bg-[#EFEDFF] px-3 py-2 text-xs font-extrabold text-[#6554D9] hover:bg-[#ddf7e8]">
-                  {bulkBusy ? "Importing..." : "Upload Excel / CSV"}
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    disabled={bulkBusy}
-                    onChange={handleBulkProductsUpload}
-                    className="hidden"
-                  />
-                </label>
+                <ProductImport categories={(data?.categories ?? []).flatMap(c => c.children?.length ? c.children : [c])}
+                  products={data?.products ?? []} save={adminFetch} refresh={() => loadOverview()} />
                 <button
                   type="button"
                   onClick={() => setShowNewProd((v) => !v)}
