@@ -143,6 +143,9 @@ const allowedOrigins = new Set([
   ...(process.env.ALLOWED_ORIGINS
     ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
     : []),
+  "https://shop.omino.services",
+  "https://rider.omino.services",
+  "https://merchant.omino.services",
   "https://omino-five.vercel.app",
   "https://omino-rider.vercel.app",
   "https://omino-marchant.vercel.app",
