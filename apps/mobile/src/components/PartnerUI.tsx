@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { API_URL } from "@/lib/api";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -60,6 +61,33 @@ export function PartnerLogin({ role, ready, busy, error, email, setEmail, passwo
   signIn: () => void;
 }) {
   const [show, setShow] = useState(false);
+  const [resetMode, setResetMode] = useState(false);
+  const [resetCode, setResetCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMessage, setResetMessage] = useState("");
+  async function resetRequest(action: "forgot" | "reset") {
+    if (!email.trim() || resetBusy) return;
+    setResetBusy(true);
+    setResetMessage("");
+    try {
+      const response = await fetch(`${API_URL}/${role}/auth/password/${action}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action === "forgot" ? { email: email.trim() } : {
+          email: email.trim(), code: resetCode.trim(), password: newPassword,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Request failed. Please retry.");
+      setResetMessage(action === "forgot"
+        ? "If this account exists, a reset code has been emailed. Check Inbox and Spam/Junk."
+        : "Password updated. You can now sign in.");
+      if (action === "reset") { setResetCode(""); setNewPassword(""); }
+    } catch (err) {
+      setResetMessage(err instanceof Error ? err.message : "Connection failed. Check your internet and retry.");
+    } finally { setResetBusy(false); }
+  }
+
   const merchant = role === "merchant";
   const disabled = busy || !email.trim() || !password;
   return (
@@ -84,6 +112,21 @@ export function PartnerLogin({ role, ready, busy, error, email, setEmail, passwo
             </View>
             {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
             <PartnerButton label={busy ? "Signing in…" : merchant ? "Sign in to store" : "Sign in"} disabled={disabled} onPress={signIn} />
+            <Pressable onPress={() => { setResetMode(!resetMode); setResetMessage(""); }} accessibilityRole="button">
+              <Text style={{ color: palette.iris, fontWeight: "700", paddingVertical: 12 }}>
+                {resetMode ? "Back to sign in" : "Forgot password?"}
+              </Text>
+            </Pressable>
+            {resetMode && (
+              <View style={{ gap: 10 }}>
+                <Text style={styles.copy}>Enter your email above to request a six-digit reset code.</Text>
+                <PartnerButton label={resetBusy ? "Please wait…" : "Email reset code"} disabled={resetBusy || !email.trim()} secondary onPress={() => resetRequest("forgot")} />
+                <TextInput accessibilityLabel="Six-digit reset code" placeholder="6-digit email code" value={resetCode} onChangeText={setResetCode} keyboardType="number-pad" maxLength={6} style={styles.input} />
+                <TextInput accessibilityLabel="New password" placeholder="New password (8+ characters)" secureTextEntry value={newPassword} onChangeText={setNewPassword} style={styles.input} />
+                <PartnerButton label="Set new password" disabled={resetBusy || resetCode.length !== 6 || newPassword.length < 8} onPress={() => resetRequest("reset")} />
+                {!!resetMessage && <Text accessibilityRole="alert" style={styles.copy}>{resetMessage}</Text>}
+              </View>
+            )}
             <PartnerForm role={role} />
           </Animated.View>
         )}
