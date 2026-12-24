@@ -64,7 +64,7 @@ type AdminPurchaseOrder = { id: string; supplierId: string; supplierName: string
 type ProcurementData = { suppliers: AdminSupplier[]; purchaseOrders: AdminPurchaseOrder[] };
 type ForecastProduct = { productId: string; name: string; stock: number; soldLast30Days: number; averageDailySales: number; daysRemaining: number | null; recommendedReorder: number; status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy" };
 type InventoryForecast = { lookbackDays: number; targetCoverDays: number; generatedAt: string; products: ForecastProduct[]; summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number } };
-type AdminTab = "overview" | "applications" | "merchants" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons" | "refunds";
+type AdminTab = "pricing" | "overview" | "applications" | "merchants" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons" | "refunds";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -831,17 +831,17 @@ export default function AdminApp() {
           <>
             <View style={styles.toolbar}>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(v => !v)} style={styles.secondary}><Text style={styles.secondaryText}>{menuOpen ? "Close menu" : "☰ Menu"}</Text></Pressable>
-              <Text style={styles.heading}>{activeTab === "areas" ? "Service areas" : activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}</Text>
+              <Text style={styles.heading}>{activeTab === "pricing" ? "Pricing" : activeTab === "areas" ? "Service areas" : activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}</Text>
               <Pressable accessibilityRole="button" onPress={refresh} disabled={busy}><Text style={styles.link}>Refresh</Text></Pressable>
             </View>
             {menuOpen && <View style={styles.menuPanel}>
-              {([{ title: "Operations", items: [["overview", "Overview"], ["orders", "Orders"], ["products", "Products"], ["areas", "Service areas"]] }, { title: "Partners", items: [["applications", "Approvals"], ["merchants", "Merchants"], ["riders", "Riders"]] }, { title: "Growth & support", items: [["coupons", "Coupons"], ["banners", "Banners"], ["announcements", "Announcements"], ["support", "Support"], ["refunds", "Refunds"]] }] as { title: string; items: [AdminTab, string][] }[]).map(group => <View key={group.title} style={{ gap: 8 }}>
+              {([{ title: "Operations", items: [["overview", "Overview"], ["orders", "Orders"], ["products", "Products"], ["areas", "Service areas"]] }, { title: "Partners", items: [["applications", "Approvals"], ["merchants", "Merchants"], ["riders", "Riders"]] }, { title: "Finance", items: [["pricing", "Pricing & charges"]] }, { title: "Growth & support", items: [["coupons", "Coupons"], ["banners", "Banners"], ["announcements", "Announcements"], ["support", "Support"], ["refunds", "Refunds"]] }] as { title: string; items: [AdminTab, string][] }[]).map(group => <View key={group.title} style={{ gap: 8 }}>
                 <Text style={styles.menuHeading}>{group.title}</Text>
                 <View style={styles.grid}>{group.items.map(([id, label]) => <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: activeTab === id }} onPress={() => void openTab(id)} style={[styles.menuItem, activeTab === id && styles.tabActive]}><Text style={[styles.tabText, activeTab === id && styles.tabTextActive]}>{label}{id === "applications" ? " (" + (overview?.applications?.length ?? 0) + ")" : ""}</Text></Pressable>)}</View>
               </View>)}
             </View>}
             {busy && <ActivityIndicator color="#176B38" />}
-            {(activeTab === "applications" || activeTab === "merchants") ? (
+            {activeTab === "pricing" ? <PricingPanel token={token} /> : (activeTab === "applications" || activeTab === "merchants") ? (
               <View style={{ gap: 12 }}>
                 <Text style={styles.heading}>{activeTab === "merchants" ? "Merchant approvals" : "Rider and merchant approvals"}</Text>
                 {(overview?.applications ?? []).filter(item => activeTab !== "merchants" || item.role === "merchant").map(item => (
@@ -1330,6 +1330,81 @@ function ReplacePhoto({ label, current, save }: Pick<PhotoProps, "label" | "curr
       }}><Text style={styles.actionText}>{saving ? "Saving…" : "Save photo"}</Text></Pressable>}
     </View>
   );
+}
+
+const pricingFields = [
+  ["deliveryFeePaise", "Delivery fee", 1000],
+  ["handlingFeePaise", "Handling fee", 1000],
+  ["smallCartFeePaise", "Small-cart fee", 1000],
+  ["freeDeliveryThresholdPaise", "Free delivery threshold", 100000],
+  ["smallCartThresholdPaise", "Small-cart threshold", 100000],
+] as const;
+type PricingKey = typeof pricingFields[number][0];
+type PricingValues = Record<PricingKey, number>;
+type PricingHistory = PricingValues & { id: string; changedBy: string; createdAt: string };
+
+function PricingPanel({ token }: { token: string }) {
+  const [draft, setDraft] = useState<Partial<Record<PricingKey, string>>>({});
+  const [history, setHistory] = useState<PricingHistory[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    setLoading(true); setReady(false); setError("");
+    try {
+      const response = await fetch(API_URL + "/admin/pricing", { headers: { Authorization: "Bearer " + token } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Unable to load pricing");
+      const values: Partial<Record<PricingKey, string>> = {};
+      for (const [key] of pricingFields) values[key] = (data.configuration[key] / 100).toFixed(2);
+      setDraft(values); setHistory(data.history ?? []); setReady(true);
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load pricing"); }
+    finally { setLoading(false); }
+  }, [token]);
+  useEffect(() => { void load(); }, [load]);
+  async function save() {
+    if (!ready || loading) return;
+    const values = {} as PricingValues;
+    for (const [key, label, max] of pricingFields) {
+      const raw = (draft[key] ?? "").trim();
+      const amount = Number(raw);
+      if (!/^\d+(\.\d{1,2})?$/.test(raw) || !Number.isFinite(amount) || amount < 0 || amount > max) {
+        setError(label + ": enter a valid amount from ₹0 to ₹" + max); return;
+      }
+      values[key] = Math.round(amount * 100);
+    }
+    setLoading(true); setError(""); setMessage("");
+    try {
+      const response = await fetch(API_URL + "/admin/pricing", { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(values) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Unable to save pricing");
+      setHistory(current => [data.configuration, ...current].slice(0, 30));
+      setMessage("Pricing draft saved. Customer checkout charges have not changed.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save pricing"); }
+    finally { setLoading(false); }
+  }
+  return <View style={{ gap: 12 }}>
+    <View style={styles.productCard}>
+      <Text style={styles.heading}>Pricing & charges</Text>
+      <Text style={styles.sectionHint}>Draft configuration only. Checkout integration is not enabled yet. All amounts are in INR.</Text>
+      {pricingFields.map(([key, label]) => <View key={key}>
+        <Text style={styles.fieldLabel}>{label} (₹)</Text>
+        <TextInput accessibilityLabel={label} editable={ready && !loading} keyboardType="decimal-pad" value={draft[key] ?? ""} onChangeText={value => setDraft(current => ({ ...current, [key]: value }))} style={styles.input} />
+      </View>)}
+      {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      {!!message && <Text style={styles.link}>{message}</Text>}
+      <Pressable disabled={!ready || loading} style={[styles.primary, { opacity: !ready || loading ? 0.5 : 1 }]} onPress={() => Alert.alert("Save pricing draft?", "This records your settings without changing live customer charges.", [{ text: "Cancel", style: "cancel" }, { text: "Save draft", onPress: () => void save() }])}><Text style={styles.primaryText}>{loading ? "Working…" : "Save pricing draft"}</Text></Pressable>
+      <Pressable disabled={loading} style={styles.secondary} onPress={() => void load()}><Text style={styles.secondaryText}>Reload saved settings</Text></Pressable>
+    </View>
+    <Text style={styles.heading}>Pricing history</Text>
+    {!history.length && <Text style={styles.muted}>No saved changes yet.</Text>}
+    {history.map(row => <View key={row.id} style={styles.productCard}>
+      <Text style={styles.orderTitle}>{new Date(row.createdAt).toLocaleString()}</Text>
+      <Text style={styles.muted}>{row.changedBy}</Text>
+      {pricingFields.map(([key, label]) => <View key={key} style={styles.toolbar}><Text style={styles.muted}>{label}</Text><Text style={styles.amount}>₹{(row[key] / 100).toFixed(2)}</Text></View>)}
+    </View>)}
+  </View>;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
