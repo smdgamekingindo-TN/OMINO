@@ -1,0 +1,14 @@
+{
+  "customer": {
+    "web": "https://omino-gamma.vercel.app",
+    "android": "https://omino-gamma.vercel.app/apps/download/customer"
+  },
+  "rider": {
+    "web": "",
+    "android": "https://omino-gamma.vercel.app/apps/download/rider"
+  },
+  "merchant": {
+    "web": "",
+    "android": "https://omino-gamma.vercel.app/apps/download/merchant"
+  }
+}

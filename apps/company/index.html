@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="OMINO connects local shops, customers and delivery riders. Check your delivery area, open a web app or download OMINO for Android.">
+<title>OMINO • Local shopping and delivery</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/coverage.js"></script>
+</head>
+<body>
+<header><a class="logo" href="/"><img src="/mark.svg" width="38" height="38" alt="">OMINO</a>
+<nav><a href="#apps">Our apps</a><a href="#about">About</a><a href="#coverage">Check location <span>⌖</span></a></nav></header>
+<main>
+<section class="hero">
+<div class="copy">
+<div class="tag">Local shopping &amp; delivery</div>
+<h1>Your neighbourhood,<br> <em>delivered.</em></h1>
+<p>OMINO brings local shops, riders and customers together, from the first order to the doorstep.</p>
+<form id="coverage"><label for="pin">Check delivery in your area</label>
+<div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="3"/></svg>
+<input type="text" id="pin" placeholder="6-digit PIN code" inputmode="numeric" maxlength="6" autocomplete="postal-code" pattern="[1-9][0-9]{5}" required>
+<button type="submit">Check area</button></div>
+<output aria-live="polite"></output></form>
+</div>
+<img class="scene" src="/street.svg" alt="An OMINO delivery scooter outside a neighbourhood shop">
+</section>
+<section id="apps"><h2>Choose your OMINO app</h2>
+<div class="cards">
+<article class="customer" id="customer">
+<div class="title"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 4h3l3 13h12l3-9H7M12 8V3m-2 2 2-2 2 2"/><circle cx="11" cy="22" r="1.4"/><circle cx="20" cy="22" r="1.4"/></svg><h3>Customer</h3></div>
+<p>Shop local stores, order essentials and track your delivery.</p>
+{{customer.web}}
+<a class="download" href="{{customer.apk}}" aria-label="Download OMINO Customer for Android"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Android</a>
+<a class="installed" href="ominoclient://">Open installed app</a>
+</article>
+<article class="rider" id="rider">
+<div class="title"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="6" cy="20" r="4"/><circle cx="22" cy="20" r="4"/><path d="M6 20h9l4-8-2-6h-4m6 6 3 8M3 13h10m-9-3V5h7v5z"/></svg><h3>Rider</h3></div>
+<p>Find your next pickup, get directions and update each delivery.</p>
+{{rider.web}}
+<a class="download" href="{{rider.apk}}" aria-label="Download OMINO Rider for Android"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Android</a>
+<a class="installed" href="ominorider://">Open installed app</a>
+</article>
+<article class="merchant" id="merchant">
+<div class="title"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 13v11h20V13M2 10l3-6h18l3 6a4 4 0 0 1-8 0 4 4 0 0 1-8 0 4 4 0 0 1-8 0ZM10 10l1-6m7 6-1-6M11 24v-7h6v7"/></svg><h3>Merchant</h3></div>
+<p>Take orders, manage your products and coordinate pickups.</p>
+{{merchant.web}}
+<a class="download" href="{{merchant.apk}}" aria-label="Download OMINO Merchant for Android"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Android</a>
+<a class="installed" href="ominomerchant://">Open installed app</a>
+</article>
+</div>
+<details><summary>How do I install the Android app?</summary><p>Choose your role, download the Android APK and open it on your phone. If you receive a ZIP file, extract it first. Some builds require GitHub sign-in. If a download is unavailable, use the web app where available.</p></details>
+</section>
+<section id="about"><h2>About OMINO</h2><p>OMINO helps people buy everyday essentials from nearby stores. Merchants prepare each order, riders collect it, and customers can follow its progress from home.</p></section>
+</main>
+<footer><b>OMINO</b><a href="https://omino-gamma.vercel.app/privacy-policy">Privacy policy</a><a href="#apps">All apps ↑</a></footer>
+</body></html>

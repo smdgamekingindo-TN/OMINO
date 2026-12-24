@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 432">
+<defs>
+ <pattern id="awning" width="68" height="58" patternUnits="userSpaceOnUse">
+  <path fill="#fff6df" d="M0 0h68v58H0z"/><path fill="#139063" d="M0 0h34v58H0z"/>
+ </pattern>
+ <g id="wheel"><circle r="35" fill="#142f2b"/><circle r="21" fill="#fffbef"/><circle r="9" fill="#739d8b"/></g>
+ <g id="spark" fill="#168151"><path d="M0-15Q1-1 13 0Q1 1 0 15Q-1 1-13 0Q-1-1 0-15"/></g>
+</defs>
+<circle cx="350" cy="262" r="236" fill="#c0e6ae"/>
+<circle cx="170" cy="122" r="57" fill="#ffd25a"/>
+<path fill="#fffef7" d="M53 149q0-19 22-18q15-38 45-15q19-9 30 12q28-3 28 21zM420 65q2-16 21-14q19-32 45-5q23-2 26 19z"/>
+<path fill="#90c88d" d="M28 375v-79h55v-75h52v-45h46v52h50v166h-202zM523 373V168h27v-49h50v254z"/>
+<g fill="#e3f4df"><path d="M145 190h12v20h-12zm-50 48h12v16H95zm22 0h12v16h-12zm-22 26h12v16H95zm22 0h12v16h-12zm446-129h11v20h-11zm19 0h11v20h-11z"/></g>
+<path d="M0 432q63-100 156-92h444v92" fill="#72b980"/>
+<g fill="#258557"><circle cx="543" cy="252" r="48"/><circle cx="576" cy="270" r="46"/><circle cx="565" cy="219" r="41"/></g>
+<path stroke="#194b38" stroke-width="7" fill="none" stroke-linecap="round" d="M562 356V229m0 61 23-31m-23 9-19-22"/>
+<path fill="#ffde8b" d="M229 123h272v234H229z"/><path fill="#f4ae4e" d="M501 123l26 31v203h-26z"/>
+<rect x="218" y="113" width="290" height="67" rx="11" fill="#123b2d"/>
+<text x="363" y="155" text-anchor="middle" font-family="Arial,sans-serif" font-weight="1000" font-size="35" letter-spacing="2" fill="#fff7da">OMINO</text>
+<circle cx="431" cy="129" r="5" fill="#ffd34e"/>
+<path fill="#18543e" d="M246 213h145v113H246zm165 0h73v144h-73z"/>
+<path fill="#a6dfd2" d="M254 226h59v90h-59zm67 0h61v90h-61zm98 0h57v123h-57z"/>
+<path fill="#f1ffed" opacity=".65" d="M278 226h17l-41 69v-29zm74 0h16l-47 77v-29zm105 0h16l-54 88v-29z"/>
+<path d="M418 297h9" stroke="#1a493d" stroke-width="5" stroke-linecap="round"/>
+<path fill="#123b2d" opacity=".2" d="M229 205h272v38H229z"/>
+<path fill="url(#awning)" d="M227 170h272l11 40H204z"/>
+<path fill="#107951" d="M204 208h34v7a17 16 0 0 1-34 0z"/><path fill="#fff6df" d="M238 208h34v7a17 16 0 0 1-34 0z"/><path fill="#107951" d="M272 208h34v7a17 16 0 0 1-34 0z"/><path fill="#fff6df" d="M306 208h34v7a17 16 0 0 1-34 0z"/><path fill="#107951" d="M340 208h34v7a17 16 0 0 1-34 0z"/><path fill="#fff6df" d="M374 208h34v7a17 16 0 0 1-34 0z"/><path fill="#107951" d="M408 208h34v7a17 16 0 0 1-34 0z"/><path fill="#fff6df" d="M442 208h34v7a17 16 0 0 1-34 0z"/><path fill="#107951" d="M476 208h34v7a17 16 0 0 1-34 0z"/>
+<path fill="#d4eab9" d="M44 397q20-38 102-38h454v73H0z"/>
+<ellipse cx="257" cy="396" rx="209" ry="13" fill="#84bb85"/>
+<g stroke="#152f2a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M286 262h31l37 101" fill="none"/><path d="M299 260l-7-26" fill="none"/>
+<ellipse cx="286" cy="231" rx="13" ry="9" fill="#fff8e0"/>
+<path d="M115 305h117l22 49h52q23-30 4-81l18-4 25 59-43 45H129z" fill="#eeab26"/>
+<rect x="154" y="293" width="89" height="17" rx="8" fill="#15332c"/>
+<rect x="87" y="224" width="87" height="78" rx="10" fill="#128052"/>
+<path fill="#39aa6a" d="M88 243h85v9H88z"/>
+<path d="M329 248q-32 0-29 23h38z" fill="#ffcd43"/>
+<path d="M333 249l6 22h-12l-6-22z" fill="#fff8df"/>
+</g>
+<circle cx="130" cy="274" r="13" fill="none" stroke="#fffbe8" stroke-width="6"/><circle cx="144" cy="262" r="5" fill="#ffd044"/>
+<use href="#wheel" x="156" y="362"/><use href="#wheel" x="356" y="362"/>
+<path fill="#ffcc40" stroke="#152f2a" stroke-width="5" d="M96 352q8-44 60-44h51q35 3 37 44l-10 11h-15q-20-48-115-8zM314 346q17-38 57-26 23 7 31 33l-13 2q-29-40-66 0z"/>
+<path d="M132 317h38m-119 2h28m-50 17h39" stroke="#fffbe8" stroke-width="6" stroke-linecap="round"/>
+<path fill="#197346" d="M485 359q-54-54-7-44-4-48 25-15 45-46 32 14 39-15 10 36l-8 9z"/>
+<path fill="#f08752" d="M479 342h62l-8 30h-46z"/>
+<use href="#spark" x="92" y="76"/><use href="#spark" x="221" y="56"/><use href="#spark" x="542" y="94"/>
+</svg>

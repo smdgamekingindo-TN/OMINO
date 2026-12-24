@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowUpRight,
   Bike,
   Gift,
   Phone,
@@ -817,7 +816,6 @@ export function Storefront() {
             ))}
           </>
         )}
-        <Link href="/apps" className="my-6 block rounded-2xl bg-[#241c4b] px-6 py-5 text-center font-bold text-white">Get the OMINO apps · Shop, deliver or sell <ArrowUpRight aria-hidden className="inline-block align-middle" size="1.1em" /></Link>
       </main>
 
 

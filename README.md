@@ -135,7 +135,7 @@ OTP requests are throttled by IP and phone number. The current rate limiter is i
 
 ## App directory and partner registration
 
-The storefront links to `/apps`. This public page opens the customer, rider and merchant Android apps through their Expo schemes. It also offers partner application forms. The admin app is excluded.
+The [standalone company website](apps/company/README.md) is a separate deployment. The customer homepage always opens the storefront. The legacy customer route `/apps` remains available for existing links. This public page opens the customer, rider and merchant Android apps through their Expo schemes. It also offers partner application forms. The admin app is excluded.
 
 The web server reads these optional settings.
 
