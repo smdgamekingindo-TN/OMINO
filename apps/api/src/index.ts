@@ -104,7 +104,7 @@ import {
 } from "./lib/catalog";
 import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
 import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
-import { sendVerificationOtp, sendPasswordReset } from "./lib/email";
+import { sendEmail, sendVerificationOtp, sendPasswordReset } from "./lib/email";
 import { isFirebaseMessagingConfigured, sendFirebasePush } from "./lib/firebase-messaging";
 import { dispatchOtp } from "./lib/messaging";
 import {
@@ -2582,6 +2582,58 @@ async function requireMerchant(c: { req: { header: (name: string) => string | un
     throw Object.assign(new Error("Merchant session expired. Please log in again."), { status: 401 });
   }
   return session;
+}
+
+
+const partnerResetEmailSchema = z.object({ email: z.string().trim().toLowerCase().email() });
+const partnerResetCodeSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  code: z.string().regex(/^\\d{6}$/),
+  password: z.string().min(8).max(128),
+});
+for (const role of ["merchant", "rider"] as const) {
+  const table = role === "merchant" ? merchants : riders;
+  const sessionTable = role === "merchant" ? merchantSessions : riderSessions;
+  app.post(`/${role}/auth/password/forgot`, async (c) => {
+    const { email } = partnerResetEmailSchema.parse(await c.req.json());
+    checkRateLimit(`partner-reset:${role}:${email}`, 3, 15 * 60_000);
+    const [account] = await db.select({ id: table.id }).from(table)
+      .where(and(eq(table.email, email), eq(table.isActive, true))).limit(1);
+    if (account) {
+      const code = randomOtp();
+      const challengeEmail = `reset:${role}:${email}`;
+      await db.insert(emailChallenges).values({
+        email: challengeEmail, codeHash: hashValue(code),
+        expiresAt: new Date(Date.now() + 15 * 60_000),
+      });
+      try {
+        if (process.env.NODE_ENV !== "test") await sendEmail({
+          to: email, subject: "OMINO password reset code",
+          text: `Your OMINO ${role} password reset code is ${code}. It expires in 15 minutes. Never share this code. If you did not request it, ignore this email.`,
+        });
+      } catch {
+        await db.delete(emailChallenges).where(and(eq(emailChallenges.email, challengeEmail), eq(emailChallenges.codeHash, hashValue(code))));
+        return c.json({ error: "Email delivery is temporarily unavailable" }, 503);
+      }
+    }
+    return c.json({ ok: true, message: "If an active account exists, a reset code will be emailed. Check your inbox and spam or junk folder." });
+  });
+  app.post(`/${role}/auth/password/reset`, async (c) => {
+    const { email, code, password } = partnerResetCodeSchema.parse(await c.req.json());
+    checkRateLimit(`partner-reset-verify:${role}:${email}`, 10, 15 * 60_000);
+    const challengeEmail = `reset:${role}:${email}`;
+    const [consumed] = await db.update(emailChallenges).set({ consumedAt: new Date() })
+      .where(and(eq(emailChallenges.email, challengeEmail), eq(emailChallenges.codeHash, hashValue(code)),
+        isNull(emailChallenges.consumedAt), gte(emailChallenges.expiresAt, new Date())))
+      .returning({ id: emailChallenges.id });
+    if (!consumed) return c.json({ error: "Invalid or expired reset code" }, 400);
+    const [account] = await db.update(table).set({ passwordHash: hashPassword(password) })
+      .where(and(eq(table.email, email), eq(table.isActive, true))).returning({ id: table.id });
+    if (!account) return c.json({ error: "Unable to reset password" }, 400);
+    if (role === "merchant") await db.delete(merchantSessions).where(eq(merchantSessions.merchantId, account.id));
+    else await db.delete(riderSessions).where(eq(riderSessions.riderId, account.id));
+    return c.json({ ok: true });
+  });
 }
 
 app.post("/merchant/auth/login", async (c) => {
