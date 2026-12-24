@@ -1,3 +1,4 @@
+import { pricingConfigHistory } from "./db/schema";
 import { hashPartnerPassword } from "./lib/crypto";
 import { z } from "zod";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -3181,6 +3182,25 @@ app.get("/coupons", async (c) => {
     .where(eq(coupons.isActive, true))
     .orderBy(desc(coupons.createdAt));
   return c.json({ coupons: rows });
+});
+
+const pricingConfigInput = z.object({
+  deliveryFeePaise: z.number().int().min(0).max(100000),
+  handlingFeePaise: z.number().int().min(0).max(100000),
+  smallCartFeePaise: z.number().int().min(0).max(100000),
+  freeDeliveryThresholdPaise: z.number().int().min(0).max(10000000),
+  smallCartThresholdPaise: z.number().int().min(0).max(10000000),
+}).strict();
+app.get("/admin/pricing", async (c) => {
+  await requireAdmin(c);
+  const history = await db.select().from(pricingConfigHistory).orderBy(desc(pricingConfigHistory.createdAt), desc(pricingConfigHistory.id)).limit(30);
+  return c.json({ configuration: history[0] ?? { deliveryFeePaise: 2500, handlingFeePaise: 600, smallCartFeePaise: 2000, freeDeliveryThresholdPaise: 19900, smallCartThresholdPaise: 9900 }, history, checkoutEnabled: false });
+});
+app.put("/admin/pricing", async (c) => {
+  const admin = await requireAdmin(c);
+  const input = pricingConfigInput.parse(await c.req.json());
+  const [configuration] = await db.insert(pricingConfigHistory).values({ ...input, changedBy: admin.email }).returning();
+  return c.json({ configuration, checkoutEnabled: false });
 });
 
 app.get("/admin/coupons", async (c) => {
