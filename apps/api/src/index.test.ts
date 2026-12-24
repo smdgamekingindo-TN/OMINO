@@ -36,6 +36,27 @@ import app from "./index";
 import { hashPassword, hashValue } from "./lib/crypto";
 import { statusFromAge, trackingFromOrder } from "./lib/status";
 
+
+describe("partner password recovery", () => {
+  for (const role of ["merchant", "rider"] as const) {
+    it(`${role} does not disclose unknown accounts or accept invalid reset codes`, async () => {
+      const email = `nonexistent-reset-${role}@example.invalid`;
+      const forgot = await app.request(`/${role}/auth/password/forgot`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      assert.equal(forgot.status, 200);
+      const message = await forgot.json() as { message: string };
+      assert.match(message.message, /spam or junk/i);
+      const reset = await app.request(`/${role}/auth/password/reset`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, code: "000000", password: "NewStrongPassword123!" }),
+      });
+      assert.equal(reset.status, 400);
+    });
+  }
+});
+
 after(async () => {
   try {
   const [testUser] = await db
