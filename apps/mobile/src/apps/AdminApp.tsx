@@ -64,7 +64,7 @@ type AdminPurchaseOrder = { id: string; supplierId: string; supplierName: string
 type ProcurementData = { suppliers: AdminSupplier[]; purchaseOrders: AdminPurchaseOrder[] };
 type ForecastProduct = { productId: string; name: string; stock: number; soldLast30Days: number; averageDailySales: number; daysRemaining: number | null; recommendedReorder: number; status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy" };
 type InventoryForecast = { lookbackDays: number; targetCoverDays: number; generatedAt: string; products: ForecastProduct[]; summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number } };
-type AdminTab = "overview" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons" | "refunds";
+type AdminTab = "overview" | "applications" | "merchants" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons" | "refunds";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -835,6 +835,8 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("overview")} style={[styles.tab, activeTab === "overview" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "overview" && styles.tabTextActive]}>Overview</Text></Pressable>
               <Pressable onPress={() => openTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>Orders</Text></Pressable>
               <Pressable onPress={() => openTab("products")} style={[styles.tab, activeTab === "products" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "products" && styles.tabTextActive]}>Products</Text></Pressable>
+              <Pressable onPress={() => openTab("applications")} style={[styles.tab, activeTab === "applications" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "applications" && styles.tabTextActive]}>Approvals ({overview?.applications?.length ?? 0})</Text></Pressable>
+              <Pressable onPress={() => openTab("merchants")} style={[styles.tab, activeTab === "merchants" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "merchants" && styles.tabTextActive]}>Merchants</Text></Pressable>
               <Pressable onPress={() => openTab("riders")} style={[styles.tab, activeTab === "riders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "riders" && styles.tabTextActive]}>Riders</Text></Pressable>
               <Pressable onPress={() => openTab("support")} style={[styles.tab, activeTab === "support" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "support" && styles.tabTextActive]}>Support</Text></Pressable>
               <Pressable onPress={() => openTab("banners")} style={[styles.tab, activeTab === "banners" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "banners" && styles.tabTextActive]}>Banners</Text></Pressable>
@@ -844,7 +846,21 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("refunds")} style={[styles.tab, activeTab === "refunds" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "refunds" && styles.tabTextActive]}>Refunds</Text></Pressable>
             </ScrollView>
             {busy && <ActivityIndicator color="#6554D9" />}
-            {activeTab === "overview" ? (
+            {(activeTab === "applications" || activeTab === "merchants") ? (
+              <View style={{ gap: 12 }}>
+                <Text style={styles.heading}>{activeTab === "merchants" ? "Merchant approvals" : "Rider and merchant approvals"}</Text>
+                {(overview?.applications ?? []).filter(item => activeTab !== "merchants" || item.role === "merchant").map(item => (
+                  <View key={item.id} style={styles.panel}>
+                    <Text style={styles.heading}>{item.name} · {item.role}</Text>
+                    <Text style={styles.muted}>{item.email} · {item.phone}</Text>
+                    <Text style={styles.muted}>{item.details}</Text>
+                    <Pressable disabled={busy} style={styles.primary} onPress={() => reviewApplication(item, "approve")}><Text style={styles.primaryText}>Approve account</Text></Pressable>
+                    <Pressable disabled={busy} onPress={() => reviewApplication(item, "reject")}><Text style={styles.link}>Reject application</Text></Pressable>
+                  </View>
+                ))}
+                {!(overview?.applications ?? []).some(item => activeTab !== "merchants" || item.role === "merchant") && <Text style={styles.muted}>No applications waiting for approval.</Text>}
+              </View>
+            ) : activeTab === "overview" ? (
               <>
                 <Text style={styles.heading}>Partner applications · {overview?.applications?.length ?? 0}</Text>
                 {overview?.applications?.map(item => (
