@@ -1,6 +1,6 @@
 "use client";
 
-import { PartnerForm } from "../../../web/src/components/PartnerForm";
+import Link from "next/link";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deliveryDirections, formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage, type Product } from "@omino/shared";
@@ -623,7 +623,7 @@ export default function RiderPanelPage() {
             </span>
           </div>
           <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">Delivery Partner Login</h1>
-          <p className="mt-1 text-xs text-muted">Sign in after approval or apply below.</p>
+          <p className="mt-1 text-xs text-muted">Use your approved rider account.</p>
           <form onSubmit={(e) => { e.preventDefault(); void signIn(); }} className="mt-4 space-y-3">
             <input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Rider email address" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-ink focus:border-iris focus:outline-none" />
             <div className="relative flex gap-2">
@@ -633,7 +633,12 @@ export default function RiderPanelPage() {
             {error && <p role="alert" className="text-xs font-semibold text-red-700">{error}</p>}
             <button type="submit" disabled={loginLoading} className="w-full rounded-xl bg-iris py-3 text-sm font-extrabold text-white disabled:cursor-wait">{loginLoading ? "Please wait..." : "Sign in"}</button>
           </form>
-          <PartnerForm role="rider" base={API_URL} />
+          <div className="mt-6 border-t border-divider pt-5 text-center">
+            <p className="text-sm text-muted">New to OMINO?</p>
+            <Link href="/register" className="mt-2 block rounded-xl border border-iris bg-white px-4 py-3 text-sm font-bold text-iris hover:bg-lavender">
+              Register as a rider
+            </Link>
+          </div>
         </div>
       </div>
     );

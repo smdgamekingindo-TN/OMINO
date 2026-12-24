@@ -1,6 +1,6 @@
 "use client";
 
-import { PartnerForm } from "../../../web/src/components/PartnerForm";
+import Link from "next/link";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -365,14 +365,19 @@ export default function MerchantPage() {
             <div><p className="text-xs font-black uppercase tracking-[0.18em] text-iris">OMINO</p><p className="text-lg font-extrabold">Merchant Portal</p></div>
           </div>
           <h1 className="mt-8 text-2xl font-black tracking-tight">Store sign in</h1>
-          <p className="mt-2 text-sm leading-6 text-muted">Sign in after approval or apply below.</p>
+          <p className="mt-2 text-sm leading-6 text-muted">Use your approved merchant account.</p>
           <form onSubmit={signIn} className="mt-6 space-y-3">
             <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Email</span><input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="store@example.com" className="w-full rounded-xl border border-divider px-4 py-3 text-sm outline-none focus:border-iris" /></label>
             <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Password</span><div className="relative flex gap-2"><input required type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" className="min-w-0 flex-1 rounded-xl border border-divider px-4 py-3 text-sm outline-none focus:border-iris" /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-divider bg-white px-3 py-2 text-xs font-bold text-iris active:bg-lavender">{showPassword ? "Hide" : "Show"}</button></div></label>
             {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
             <button disabled={loginLoading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-iris px-4 py-3.5 text-sm font-extrabold text-white">{loginLoading ? <Loader2 className="animate-spin" size={17} /> : <Store size={17} />}{loginLoading ? "Signing in…" : "Sign in to store"}</button>
           </form>
-          <PartnerForm role="merchant" base={API_URL} />
+          <div className="mt-6 border-t border-divider pt-5 text-center">
+            <p className="text-sm text-muted">New to OMINO?</p>
+            <Link href="/register" className="mt-2 block rounded-xl border border-iris bg-white px-4 py-3 text-sm font-bold text-iris hover:bg-lavender">
+              Register your store
+            </Link>
+          </div>
 
         </section>
       </main>

@@ -1,7 +1,5 @@
 import { ArrowUpRight, Bike, Download, ShoppingBasket, Store } from "lucide-react";
 import Link from "next/link";
-import { PartnerForm } from "@/components/PartnerForm";
-import { API_URL } from "@/lib/api";
 
 export const metadata = { title: "OMINO apps | Shop, deliver or sell" };
 
@@ -11,9 +9,9 @@ const apps = [
   { role: "customer", title: "Customer", Icon: ShoppingBasket, color: "#ceefbb", ink: "#174721",
     text: "Shop for daily essentials, save favourites and follow your delivery.", scheme: "ominoclient", web: customerUrl },
   { role: "rider", title: "Rider", Icon: Bike, color: "#ffdf9c", ink: "#603501",
-    text: "See assigned orders, get directions and share delivery updates.", scheme: "ominorider", web: process.env.OMINO_RIDER_WEB_URL },
+    text: "See assigned orders, get directions and share delivery updates.", scheme: "ominorider", web: process.env.OMINO_RIDER_WEB_URL || "https://omino-rider.vercel.app" },
   { role: "merchant", title: "Merchant", Icon: Store, color: "#dfd6ff", ink: "#402394",
-    text: "Receive orders, prepare items and let riders know when to collect.", scheme: "ominomerchant", web: process.env.OMINO_MERCHANT_WEB_URL },
+    text: "Receive orders, prepare items and let riders know when to collect.", scheme: "ominomerchant", web: process.env.OMINO_MERCHANT_WEB_URL || "https://omino-marchant.vercel.app" },
 ] as const;
 
 export default function AppsPage() {
@@ -34,7 +32,7 @@ export default function AppsPage() {
           </div>
           <p className="mb-4 text-xs font-black uppercase tracking-[.22em] text-[#c1f880]">OMINO for Android</p>
           <h1 className="max-w-xl text-4xl font-black tracking-tight sm:text-6xl">Shop, deliver or sell<br/>with OMINO.</h1>
-          <p className="mt-5 max-w-md text-base leading-7 text-violet-100">Choose your app below. Riders and merchants can also apply here for an account.</p>
+          <p className="mt-5 max-w-md text-base leading-7 text-violet-100">Choose your app below. New riders and merchants can register on their own portal.</p>
         </section>
         <main className="omino-stagger mt-6 grid items-start gap-5 md:grid-cols-3">
           {apps.map(({ role, title, text, scheme, web, color, ink, Icon }) => (
@@ -52,7 +50,12 @@ export default function AppsPage() {
                 <a href={`${scheme}://`}>Open installed app</a>
                 {web && <a href={web}>Open web app <ArrowUpRight aria-hidden className="inline-block align-middle" size="1.1em" /></a>}
               </div>
-              {role !== "customer" && <PartnerForm role={role} base={API_URL} />}
+              {role !== "customer" && web && (
+                <a className="mt-5 block rounded-xl border border-violet-200 p-3 text-center text-sm font-bold text-violet-800 hover:bg-violet-50"
+                  href={web.replace(/\/+$/, "") + "/register"}>
+                  {role === "merchant" ? "Register your store" : "Register as a rider"}
+                </a>
+              )}
             </article>
           ))}
         </main>
