@@ -286,9 +286,11 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       if (version !== initVersion.current) return;
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to connect to OMINO API",
+        err instanceof Error && /network|fetch failed|unknownhost|unable to resolve host|failed to fetch|internet|offline|timed out|timeout/i.test(err.message)
+          ? "You appear to be offline, or OMINO is temporarily unreachable. Check your internet connection and try again."
+          : err instanceof Error
+            ? err.message
+            : "Unable to connect to OMINO. Please try again.",
       );
     } finally {
       if (version === initVersion.current) setLoading(false);
