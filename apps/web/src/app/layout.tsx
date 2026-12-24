@@ -15,10 +15,14 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const viewport = { themeColor: "#052f20" };
+
 export const metadata: Metadata = {
   title: "OMINO",
   description: "OMINO",
-  icons: { icon: "/omino-mark.svg", shortcut: "/omino-mark.svg", apple: "/omino-mark.svg" },
+  applicationName: "OMINO Customer",
+  manifest: "/customer.webmanifest",
+  icons: { icon: "/customer-48.png", shortcut: "/customer-48.png", apple: "/customer-180.png" },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -28,7 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#F6F8FA] text-[#14181F]">
+      <body className="min-h-full flex flex-col bg-background text-foreground">
         <OminoProvider><NativePushRegistration />{children}</OminoProvider>
       </body>
     </html>

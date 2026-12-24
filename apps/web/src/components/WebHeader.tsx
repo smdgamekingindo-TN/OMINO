@@ -129,7 +129,7 @@ export function WebHeader({
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#EEEEEE] bg-white/95 backdrop-blur-md">
+    <header className="omino-store-header sticky top-0 z-30 border-b border-[#EEEEEE] bg-white/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-3 py-2.5 sm:px-4 xl:flex-row xl:items-center xl:gap-4 xl:py-3">
         <div className="flex items-center justify-between gap-3 xl:justify-start">
           <div className="flex items-center gap-3">
@@ -142,13 +142,13 @@ export function WebHeader({
                 }}
                 className="flex items-center gap-1.5 text-left"
               >
-                <Image src="/omino-mark.svg" alt="OMINO logo" width={32} height={32} priority />
-                <span className="text-xl font-black tracking-tight text-[#6554D9] sm:text-2xl">OMINO</span>
+                <Image src="/customer-192.png" alt="" width={40} height={40} unoptimized priority className="rounded-xl" />
+                <span className="omino-wordmark text-xl font-black tracking-tight text-[#00663c] sm:text-2xl">OMINO</span>
               </button>
             ) : (
               <Link href="/" className="flex items-center gap-1.5 text-left">
-                <Image src="/omino-mark.svg" alt="OMINO logo" width={32} height={32} priority />
-                <span className="text-xl font-black tracking-tight text-[#6554D9] sm:text-2xl">OMINO</span>
+                <Image src="/customer-192.png" alt="" width={40} height={40} unoptimized priority className="rounded-xl" />
+                <span className="omino-wordmark text-xl font-black tracking-tight text-[#00663c] sm:text-2xl">OMINO</span>
               </Link>
             )}
 
@@ -198,7 +198,7 @@ export function WebHeader({
             onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
             onChange={(e) => handleSearchInput(e.target.value)}
             placeholder={SEARCH_HINTS[hintIdx]}
-            className="w-full rounded-xl border border-[#E8E8E8] bg-[#F8F8F8] py-2 pl-9 pr-4 text-sm text-[#1F1F1F] placeholder:text-zinc-500 focus:border-[#6554D9] focus:bg-white focus:outline-none md:py-2.5"
+            className="w-full rounded-xl border border-[#E8E8E8] bg-[#F8F8F8] py-2 pl-9 pr-4 text-sm text-[#1F1F1F] placeholder:text-zinc-500 focus:border-[#00663c] focus:bg-white focus:outline-none md:py-2.5"
           />
           {searchFocused && !localSearch.trim() && (
             <div className="omino-modal-in absolute inset-x-0 top-11 z-40 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl">
@@ -235,7 +235,7 @@ export function WebHeader({
                           }
                           setSearchFocused(false);
                         }}
-                        className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-semibold text-zinc-700 hover:border-[#6554D9] hover:text-[#6554D9]"
+                        className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-semibold text-zinc-700 hover:border-[#00663c] hover:text-[#00663c]"
                       >
                         <Clock aria-hidden className="inline-block align-middle" size="1.1em" /> {term}
                       </button>
@@ -262,7 +262,7 @@ export function WebHeader({
                         }
                         setSearchFocused(false);
                       }}
-                      className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-semibold text-zinc-700 hover:border-[#6554D9] hover:bg-[#ECFDF3] hover:text-[#6554D9]"
+                      className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-semibold text-zinc-700 hover:border-[#00663c] hover:bg-[#ECFDF3] hover:text-[#00663c]"
                     >
                       <Flame aria-hidden className="inline-block align-middle" size="1.1em" /> {term}
                     </button>

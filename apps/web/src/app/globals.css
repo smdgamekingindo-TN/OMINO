@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f6f8fa;
+  --background: #f5f9f5;
   --foreground: #14181f;
-  --omino-green: #0c831f;
-  --omino-green-dark: #096b19;
+  --omino-green: #00663c;
+  --omino-green-dark: #00492c;
   --omino-green-soft: #ecfdf3;
-  --omino-yellow: #f8cb46;
+  --omino-yellow: #c4fa63;
   --omino-border: #e7ecf0;
   --omino-muted: #525c6a;
 }
@@ -314,38 +314,36 @@ html.omino-dark main .omino-hero-light-button svg {
 }
 
 
-/* OMINO visual identity — Midnight / Iris / Lavender / Coral */
+/* OMINO visual identity — Forest / Mint / Lime */
 :root {
-  --background: #f7f6fc;
-  --foreground: #19172b;
-  --omino-primary: #6554d9;
-  --omino-primary-strong: #5141c5;
-  --omino-primary-soft: #efedff;
-  --omino-midnight: #17152b;
-  --omino-lavender: #f1efff;
-  --omino-coral: #ff806e;
-  --omino-border: #e8e5f2;
-  --omino-muted: #706d83;
+  --background: #f5f9f5;
+  --foreground: #0b271c;
+  --omino-primary: #00663c;
+  --omino-primary-strong: #00492c;
+  --omino-primary-soft: #e8faed;
+  --omino-midnight: #052f20;
+  --omino-lavender: #effbf1;
+  --omino-coral: #b4ed44;
+  --omino-border: #dae9df;
+  --omino-muted: #496457;
 }
 body { background: var(--background); color: var(--foreground); }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 3px solid rgba(101,84,217,.28); outline-offset: 2px;
+  outline: 3px solid rgba(0,102,60,.28); outline-offset: 2px;
 }
-::selection { background: rgba(101,84,217,.18); }
+::selection { background: rgba(0,102,60,.18); }
 /* Translate legacy utility classes while screens are progressively refreshed. */
-[class*="bg-[#0C831F]"], [class*="bg-[#096b19]"], [class*="bg-[#0c831f]"] { background-color: #6554d9 !important; }
-[class*="hover:bg-[#096b19]"]:hover { background-color: #5141c5 !important; }
-[class*="text-[#0C831F]"], [class*="text-[#0c831f]"] { color: #6554d9 !important; }
-[class*="border-[#0C831F]"], [class*="border-[#0c831f]"] { border-color: #6554d9 !important; }
-[class*="bg-[#F8CB46]"], [class*="bg-[#f8cb46]"] { background-color: #17152b !important; }
-/* Legacy yellow CTAs are remapped to midnight surfaces; remap their dark foreground too. */
-[class*="bg-[#F8CB46]"][class*="text-[#14181F]"], [class*="bg-[#f8cb46]"][class*="text-[#14181f]"] { color: #b7adff !important; }
-[class*="text-[#F8CB46]"], [class*="text-[#f8cb46]"] { color: #b7adff !important; }
-[class*="bg-[#ECFDF3]"], [class*="bg-[#F1FBF3]"], [class*="bg-[#E8F5E9]"] { background-color: #efedff !important; }
-[class*="border-[#C6E9CE]"], [class*="border-[#BCEAD0]"] { border-color: #d7d1ff !important; }
-.omino-interactive-card { border-color: #e8e5f2; box-shadow: 0 3px 12px rgba(31,24,76,.045); }
+[class~="bg-[#0C831F]"], [class~="bg-[#096b19]"], [class~="bg-[#0c831f]"] { background-color: #00663c !important; }
+[class*="hover:bg-[#096b19]"]:hover { background-color: #00492c !important; }
+[class~="text-[#0C831F]"], [class~="text-[#0c831f]"] { color: #00663c !important; }
+[class~="border-[#0C831F]"], [class~="border-[#0c831f]"] { border-color: #00663c !important; }
+[class~="bg-[#F8CB46]"], [class~="bg-[#f8cb46]"] { background-color: #c4fa63 !important; color: #052f20 !important; }
+[class~="text-[#F8CB46]"], [class~="text-[#f8cb46]"] { color: #c4fa63 !important; }
+[class~="bg-[#ECFDF3]"], [class~="bg-[#F1FBF3]"], [class~="bg-[#E8F5E9]"] { background-color: #e8faed !important; }
+[class~="border-[#C6E9CE]"], [class~="border-[#BCEAD0]"] { border-color: #bce5cc !important; }
+.omino-interactive-card { border-color: #dae9df; box-shadow: 0 3px 12px rgba(5,47,32,.045); }
 @media (hover:hover) and (pointer:fine) {
- .omino-interactive-card:hover { border-color: rgba(101,84,217,.32); box-shadow: 0 16px 34px rgba(81,65,197,.11); }
+ .omino-interactive-card:hover { border-color: rgba(0,102,60,.32); box-shadow: 0 16px 34px rgba(5,75,46,.11); }
 }
 
 /* Responsive baseline: prevent viewport-level horizontal scrolling while keeping data tables swipeable. */
@@ -442,3 +440,8 @@ input, select, textarea { min-width: 0; }
   .omino-scooter-track { animation: ominoDeliveryRide 2.4s ease-in-out infinite alternate; }
   .omino-loader-dot { animation: ominoDeliveryDot 1.1s ease-in-out infinite; }
 }
+
+.omino-store-header { box-shadow: 0 2px 0 #b9ed63, 0 4px 18px #052f200a; }
+.omino-dark .omino-store-header .omino-wordmark { color: #c4fa63; }
+.omino-dark main [class~="text-[#0C831F]"] { color: #8de3af !important; }
+html.omino-dark main [class~="bg-[#ECFDF3]"], html.omino-dark main [class~="bg-[#F1FBF3]"] { background-color: #173326 !important; }
