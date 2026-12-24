@@ -61,6 +61,7 @@ export function PartnerLogin({ role, ready, busy, error, email, setEmail, passwo
   signIn: () => void;
 }) {
   const [show, setShow] = useState(false);
+  const [authView, setAuthView] = useState<"login" | "register">("login");
   const [resetMode, setResetMode] = useState(false);
   const [resetCode, setResetCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -97,6 +98,12 @@ export function PartnerLogin({ role, ready, busy, error, email, setEmail, passwo
         {!ready ? <LoadingMark label="Restoring your session…" /> : (
           <Animated.View entering={enterPanel} style={styles.panel}>
             <Text style={styles.brand}>OMINO {role.toUpperCase()}</Text>
+            <PartnerNav<"login" | "register"> items={[{ id: "login", label: "Sign in" }, { id: "register", label: "Register" }]} current={authView} onSelect={(view) => { setAuthView(view); setResetMode(false); setResetMessage(""); }} />
+            {authView === "register" ? <>
+              <Text accessibilityRole="header" style={styles.heading}>{merchant ? "Register your store" : "Become a delivery partner"}</Text>
+              <PartnerForm role={role} />
+              <PartnerButton label="Already registered? Sign in" secondary onPress={() => setAuthView("login")} />
+            </> : <>
             <Text accessibilityRole="header" style={styles.heading}>{merchant ? "Merchant" : "Rider"} sign in</Text>
             <Text style={styles.copy}>{merchant ? "Prepare store orders and mark items ready for pickup." : "Manage deliveries and customer requests."}</Text>
             <Text style={styles.label}>Email address</Text>
@@ -127,7 +134,7 @@ export function PartnerLogin({ role, ready, busy, error, email, setEmail, passwo
                 {!!resetMessage && <Text accessibilityRole="alert" style={styles.copy}>{resetMessage}</Text>}
               </View>
             )}
-            <PartnerForm role={role} />
+            </>}
           </Animated.View>
         )}
       </ScrollView>
