@@ -144,7 +144,7 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           BUILD_PROFILE: ${{ matrix.variant }}-preview
-          APK_NAME: omino-${{ matrix.variant == 'client' && 'customer' || matrix.variant }}.apk
+          APK_NAME: ${{ matrix.variant == 'client' && 'OMINO.apk' || matrix.variant == 'rider' && 'OMINO Rider.apk' || matrix.variant == 'merchant' && 'OMINO Merchant.apk' || 'OMINO Admin.apk' }}
         run: |
           set -euo pipefail
           eas build --platform android --profile "$BUILD_PROFILE" --non-interactive --wait --json > "$RUNNER_TEMP/build.json"
@@ -161,7 +161,7 @@ jobs:
 
       - name: Check APK signature and package identity
         env:
-          APK_NAME: omino-${{ matrix.variant == 'client' && 'customer' || matrix.variant }}.apk
+          APK_NAME: ${{ matrix.variant == 'client' && 'OMINO.apk' || matrix.variant == 'rider' && 'OMINO Rider.apk' || matrix.variant == 'merchant' && 'OMINO Merchant.apk' || 'OMINO Admin.apk' }}
           VARIANT: ${{ matrix.variant }}
         run: |
           set -euo pipefail
@@ -180,14 +180,14 @@ jobs:
             echo "::error::Set ADMIN_APK_PASSWORD before building the private Admin app."
             exit 1
           fi
-          printf '%s' "$ADMIN_APK_PASSWORD" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output omino-admin.apk.gpg omino-admin.apk
+          printf '%s' "$ADMIN_APK_PASSWORD" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "OMINO Admin.apk.gpg" "OMINO Admin.apk"
 
       - name: Upload public APK for the release job
         if: matrix.variant != 'admin'
         uses: actions/upload-artifact@v4
         with:
           name: omino-${{ matrix.variant == 'client' && 'customer' || matrix.variant }}-apk
-          path: omino-${{ matrix.variant == 'client' && 'customer' || matrix.variant }}.apk
+          path: ${{ matrix.variant == 'client' && 'OMINO.apk' || matrix.variant == 'rider' && 'OMINO Rider.apk' || matrix.variant == 'merchant' && 'OMINO Merchant.apk' || 'OMINO Admin.apk' }}
           if-no-files-found: error
           retention-days: 14
 
@@ -196,7 +196,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: omino-admin-encrypted
-          path: omino-admin.apk.gpg
+          path: OMINO Admin.apk.gpg
           if-no-files-found: error
           retention-days: 14
 
@@ -225,7 +225,14 @@ jobs:
           jq -n --arg tag "$tag" '{tag:$tag,builds:{}}' > omino-updates.json
           files=()
           for role in customer rider merchant; do
+            case "$role" in
+              customer) local_apk="OMINO.apk" ;;
+              rider) local_apk="OMINO Rider.apk" ;;
+              merchant) local_apk="OMINO Merchant.apk" ;;
+            esac
+            # Preserve stable public release URLs for existing in-app updaters.
             apk="omino-$role.apk"
+            cp "$local_apk" "$apk"
             test -s "$apk"
             "$tools/apksigner" verify "$apk"
             "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
