@@ -194,6 +194,20 @@ export default function RiderApp() {
     finally { setBusy(false); }
   }
 
+  async function confirmPickup(order: RiderOrder) {
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== "granted" || !(await Location.hasServicesEnabledAsync())) {
+        Alert.alert("Location required", "Enable location permission and GPS before confirming pickup so the customer can track delivery.");
+        return;
+      }
+      Alert.alert("Confirm order pickup", "Confirm you have collected the order. Live location sharing will start while the delivery is active.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Confirm pickup", onPress: () => { void updateStatus(order, "out_for_delivery"); } },
+      ]);
+    } catch { Alert.alert("Location unavailable", "Check device location settings and try again."); }
+  }
+
   async function updateStatus(order: RiderOrder, status: "out_for_delivery" | "delivered") {
     const perform = async () => {
       setBusy(true); setError("");
@@ -266,7 +280,6 @@ export default function RiderApp() {
     .join(",");
 
   const gpsPaused = !token ? "Sign in to enable delivery location sharing"
-    : !online ? "Location sharing paused while offline"
     : !activeDeliveryIds ? "Waiting for an active delivery"
     : Platform.OS === "web" ? "Live GPS tracking is available in the Android and iOS app"
     : null;
@@ -440,7 +453,8 @@ export default function RiderApp() {
               <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
               {(order.status === "placed" || (order.status === "packing" && order.merchantReady === false)) &&
                 <Text style={styles.gpsText}>Waiting for merchant items</Text>}
-              {order.status === "packing" && order.merchantReady !== false && <PartnerButton disabled={busy} onPress={() => updateStatus(order, "out_for_delivery")} label="📦 Pick up crate / Start delivery" />}
+              {order.status === "packing" && order.merchantReady !== false && <PartnerButton disabled={busy || !online} onPress={() => void confirmPickup(order)} label={online ? "Confirm order pickup" : "Go online to confirm pickup"} />}
+              {order.status === "out_for_delivery" && <Text style={styles.gpsText}>Picked up · On the way to customer</Text>}
               {order.status === "out_for_delivery" && <PartnerButton disabled={busy} onPress={() => updateStatus(order, "delivered")} label={order.paymentMethod === "cod" ? `Collect ${money(order.bill.grandTotalPaise)} & deliver` : "Confirm delivery"} />}
             </View>
           ))
