@@ -1,3 +1,4 @@
+import { checkRateLimit } from "./lib/auth-limit";
 import { checkoutPricingEvents, pricingConfigHistory } from "./db/schema";
 import { hashPartnerPassword } from "./lib/crypto";
 import { z } from "zod";
@@ -151,16 +152,17 @@ app.use(
   "*",
   cors({
     origin: (origin) => {
-      if (!origin) return process.env.NODE_ENV === "production" ? "" : "*";
+      if (!origin || origin === "null") return "";
       if (allowedOrigins.has(origin)) return origin;
-      if (!process.env.ALLOWED_ORIGINS && process.env.NODE_ENV !== "production") return origin;
+      if (!process.env.ALLOWED_ORIGINS && process.env.NODE_ENV !== "production" &&
+          /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(origin)) return origin;
       return "";
     },
     allowHeaders: [
       "Content-Type",
       "Authorization",
       "X-Cart-Id",
-      "X-Admin-Key",
+      ...(process.env.NODE_ENV === "production" ? [] : ["X-Admin-Key"]),
     ],
     exposeHeaders: ["X-Cart-Id"],
   }),
@@ -173,60 +175,6 @@ app.use("*", async (c, next) => {
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
   c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
 });
-
-const rateBuckets = new Map<string, number[]>();
-const RATE_BUCKET_RETENTION_MS = 15 * 60_000;
-const MAX_RATE_BUCKETS = 20_000;
-let rateLimitChecksSinceSweep = 0;
-
-function pruneRateBuckets(now: number) {
-  for (const [bucketKey, timestamps] of rateBuckets) {
-    const activeTimestamps = timestamps.filter(
-      (timestamp) => now - timestamp < RATE_BUCKET_RETENTION_MS,
-    );
-    if (activeTimestamps.length === 0) {
-      rateBuckets.delete(bucketKey);
-    } else if (activeTimestamps.length !== timestamps.length) {
-      rateBuckets.set(bucketKey, activeTimestamps);
-    }
-  }
-}
-
-function checkRateLimit(key: string, maxRequests: number, windowMs: number) {
-  if (process.env.NODE_ENV === "test") return;
-  const now = Date.now();
-
-  // Periodic sweeping prevents abandoned IP/phone keys from accumulating forever.
-  rateLimitChecksSinceSweep += 1;
-  if (rateLimitChecksSinceSweep >= 256) {
-    pruneRateBuckets(now);
-    rateLimitChecksSinceSweep = 0;
-  }
-
-  const existingTimestamps = rateBuckets.get(key);
-  const timestamps = (existingTimestamps ?? []).filter(
-    (timestamp) => now - timestamp < windowMs,
-  );
-  if (timestamps.length >= maxRequests) {
-    throw Object.assign(
-      new Error("Too many requests. Please wait a moment and try again."),
-      { status: 429 },
-    );
-  }
-
-  if (!existingTimestamps && rateBuckets.size >= MAX_RATE_BUCKETS) {
-    pruneRateBuckets(now);
-    if (rateBuckets.size >= MAX_RATE_BUCKETS) {
-      throw Object.assign(
-        new Error("Rate limiter is busy. Please try again shortly."),
-        { status: 429 },
-      );
-    }
-  }
-
-  timestamps.push(now);
-  rateBuckets.set(key, timestamps);
-}
 
 function normalizeIndianPhone(value: string): string {
   const digits = value.replace(/\D/g, "");
@@ -514,7 +462,7 @@ app.get("/health", (c) => c.json({ ok: true }));
 app.post("/auth/migrate/email/request", async (c) => {
   const current = requireUser(c.get("user"));
   const body = legacyEmailMigrationRequestSchema.parse(await c.req.json());
-  checkRateLimit(`legacy-email-migration:${current.id}`, 3, 15 * 60_000);
+  await checkRateLimit(`legacy-email-migration:${current.id}`, 3, 15 * 60_000);
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
   if (existing && existing.id !== current.id) return c.json({ error: "This email is already linked to another account" }, 409);
   const code = randomOtp();
@@ -533,7 +481,7 @@ app.post("/auth/migrate/email/request", async (c) => {
 
 app.post("/auth/migrate/email/verify", async (c) => {
   const current = requireUser(c.get("user"));
-  checkRateLimit(`legacy-email-migration-verify:${current.id}`, 10, 15 * 60_000);
+  await checkRateLimit(`legacy-email-migration-verify:${current.id}`, 10, 15 * 60_000);
   const body = legacyEmailMigrationVerifySchema.parse(await c.req.json());
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
   if (existing && existing.id !== current.id) return c.json({ error: "This email is already linked to another account" }, 409);
@@ -565,7 +513,7 @@ app.post("/auth/migrate/email/verify", async (c) => {
 
 app.post("/auth/register", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`auth-register:${ip}`, 5, 60_000);
+  await checkRateLimit(`auth-register:${ip}`, 5, 60_000);
   const body = registerSchema.parse(await c.req.json());
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
   if (existing) return c.json({ error: "An account with this email already exists" }, 409);
@@ -600,7 +548,7 @@ app.post("/auth/register", async (c) => {
 
 app.post("/auth/email/otp/request", async (c) => {
   const body = emailOtpRequestSchema.parse(await c.req.json());
-  checkRateLimit(`email-otp:${body.email}`, 3, 15 * 60_000);
+  await checkRateLimit(`email-otp:${body.email}`, 3, 15 * 60_000);
   const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
   if (!user || user.emailVerifiedAt) return c.json({ ok: true });
   const code = randomOtp();
@@ -619,7 +567,7 @@ app.post("/auth/email/otp/request", async (c) => {
 
 app.post("/auth/email/otp/verify", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`email-verify:${ip}`, 10, 60_000);
+  await checkRateLimit(`email-verify:${ip}`, 10, 60_000);
   const body = emailOtpVerifySchema.parse(await c.req.json());
   const [challenge] = await db.select().from(emailChallenges)
     .where(and(eq(emailChallenges.email, body.email), eq(emailChallenges.codeHash, hashValue(body.code))))
@@ -654,7 +602,7 @@ app.post("/auth/email/otp/verify", async (c) => {
 
 app.post("/auth/login", async (c) => {
   const body = loginSchema.parse(await c.req.json());
-  checkRateLimit(`login:${body.email}`, 8, 15 * 60_000);
+  await checkRateLimit(`login:${body.email}`, 8, 15 * 60_000);
   const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
   if (!user || !user.passwordHash || !user.emailVerifiedAt || !verifyPassword(body.password, user.passwordHash)) {
     return c.json({ error: "Invalid email or password" }, 401);
@@ -678,7 +626,7 @@ app.post("/auth/login", async (c) => {
 
 app.post("/auth/password/forgot", async (c) => {
   const body = forgotPasswordSchema.parse(await c.req.json());
-  checkRateLimit(`password-forgot:${body.email}`, 3, 15 * 60_000);
+  await checkRateLimit(`password-forgot:${body.email}`, 3, 15 * 60_000);
   const baseUrl = process.env.WEB_APP_URL?.trim();
   if (!baseUrl) return c.json({ error: "Password reset is temporarily unavailable" }, 503);
   const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
@@ -1053,10 +1001,10 @@ app.post("/admin/payments/refunds/:refundId/reconcile", async (c) => {
 
 app.post("/auth/otp/request", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`otp-req:${ip}`, 5, 60_000);
+  await checkRateLimit(`otp-req:${ip}`, 5, 60_000);
   const body = legacyPhoneOtpRequestSchema.parse(await c.req.json());
   const phone = normalizeIndianPhone(body.phone);
-  checkRateLimit(`otp-req-phone:${phone}`, 3, 5 * 60_000);
+  await checkRateLimit(`otp-req-phone:${phone}`, 3, 5 * 60_000);
   const code = randomOtp();
   await db.insert(otpChallenges).values({
     phone,
@@ -1077,9 +1025,9 @@ app.post("/auth/otp/request", async (c) => {
 
 app.post("/auth/otp/verify", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`otp-ver:${ip}`, 10, 60_000);
+  await checkRateLimit(`otp-ver:${ip}`, 10, 60_000);
   const body = legacyPhoneOtpVerifySchema.parse(await c.req.json());
-  checkRateLimit(`otp-ver-phone:${normalizeIndianPhone(body.phone)}`, 5, 5 * 60_000);
+  await checkRateLimit(`otp-ver-phone:${normalizeIndianPhone(body.phone)}`, 5, 5 * 60_000);
   const [challenge] = await db
     .select()
     .from(otpChallenges)
@@ -1129,6 +1077,18 @@ app.post("/auth/otp/verify", async (c) => {
     },
     cart,
   });
+});
+
+app.post("/auth/logout-all", async (c) => {
+  const user = requireUser(c.get("user"));
+  await db.transaction(async tx => {
+    await tx.delete(sessions).where(eq(sessions.userId, user.id));
+    await tx.delete(fcmDevices).where(and(
+      eq(fcmDevices.actorType, "client"),
+      eq(fcmDevices.actorId, user.id),
+    ));
+  });
+  return c.json({ ok: true });
 });
 
 app.post("/auth/logout", async (c) => {
@@ -1941,10 +1901,10 @@ async function requireAdmin(c: { req: { header: (name: string) => string | undef
 
 app.post("/admin/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`admin-login:${ip}`, 8, 60_000);
+  await checkRateLimit(`admin-login:${ip}`, 8, 60_000);
   const body = adminLoginSchema.parse(await c.req.json());
   const email = body.email.trim().toLowerCase();
-  checkRateLimit(`admin-login-email:${email}`, 5, 15 * 60_000);
+  await checkRateLimit(`admin-login-email:${email}`, 5, 15 * 60_000);
   const [account] = await db
     .select()
     .from(adminAccounts)
@@ -2025,7 +1985,7 @@ app.get("/admin/orders", async (c) => {
 
 app.post("/partner-applications", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`partner-apply:${ip}`, 8, 10 * 60_000);
+  await checkRateLimit(`partner-apply:${ip}`, 8, 10 * 60_000);
   const input = partnerApplicationSchema.parse(await c.req.json());
   const table = input.role === "merchant" ? merchants : riders;
   const [account] = await db.select({ id: table.id }).from(table)
@@ -2634,7 +2594,7 @@ for (const role of ["merchant", "rider"] as const) {
   const table = role === "merchant" ? merchants : riders;
   app.post(`/${role}/auth/password/forgot`, async (c) => {
     const { email } = partnerResetEmailSchema.parse(await c.req.json());
-    checkRateLimit(`partner-reset:${role}:${email}`, 3, 15 * 60_000);
+    await checkRateLimit(`partner-reset:${role}:${email}`, 3, 15 * 60_000);
     const [account] = await db.select({ id: table.id }).from(table)
       .where(and(eq(table.email, email), eq(table.isActive, true))).limit(1);
     if (account) {
@@ -2658,7 +2618,7 @@ for (const role of ["merchant", "rider"] as const) {
   });
   app.post(`/${role}/auth/password/reset`, async (c) => {
     const { email, code, password } = partnerResetCodeSchema.parse(await c.req.json());
-    checkRateLimit(`partner-reset-verify:${role}:${email}`, 10, 15 * 60_000);
+    await checkRateLimit(`partner-reset-verify:${role}:${email}`, 10, 15 * 60_000);
     const challengeEmail = `reset:${role}:${email}`;
     const [consumed] = await db.update(emailChallenges).set({ consumedAt: new Date() })
       .where(and(eq(emailChallenges.email, challengeEmail), eq(emailChallenges.codeHash, hashValue(code)),
@@ -2676,9 +2636,9 @@ for (const role of ["merchant", "rider"] as const) {
 
 app.post("/merchant/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`merchant-login:${ip}`, 10, 60_000);
+  await checkRateLimit(`merchant-login:${ip}`, 10, 60_000);
   const body = merchantLoginSchema.parse(await c.req.json().catch(() => ({})));
-  checkRateLimit("merchant-login-account:" + hashValue(body.email.trim().toLowerCase()), 8, 15 * 60_000);
+  await checkRateLimit("merchant-login-account:" + hashValue(body.email.trim().toLowerCase()), 8, 15 * 60_000);
   const [merchant] = await db.select().from(merchants).where(eq(merchants.email, body.email)).limit(1);
   if (!merchant || !merchant.isActive || !merchant.passwordHash ||
       !(await verifyPassword(body.password, merchant.passwordHash))) {
@@ -3029,9 +2989,9 @@ app.delete("/rider/push-subscriptions", async (c) => {
 
 app.post("/rider/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`rider-login:${ip}`, 10, 60_000);
+  await checkRateLimit(`rider-login:${ip}`, 10, 60_000);
   const body = riderLoginSchema.parse(await c.req.json().catch(() => ({})));
-  checkRateLimit("rider-login-account:" + hashValue(body.email.trim().toLowerCase()), 8, 15 * 60_000);
+  await checkRateLimit("rider-login-account:" + hashValue(body.email.trim().toLowerCase()), 8, 15 * 60_000);
   const [rider] = await db.select().from(riders).where(eq(riders.email, body.email)).limit(1);
   if (!rider || !rider.isActive || !rider.passwordHash || !(await verifyPassword(body.password, rider.passwordHash))) return c.json({ error: "Invalid email or password" }, 401);
   const token = randomToken();

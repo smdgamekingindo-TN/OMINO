@@ -69,6 +69,7 @@ export function createApiClient(options: ClientOptions) {
     login: (email: string, password: string, cartId?: string) => request<AuthSession>("/auth/login", { method: "POST", body: JSON.stringify({ email, password, cartId }) }),
     forgotPassword: (email: string) => request<{ ok: boolean }>("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) }),
     resetPassword: (token: string, password: string) => request<{ ok: boolean }>("/auth/password/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
+    logoutEverywhere: () => request<{ ok: boolean }>("/auth/logout-all", { method: "POST" }),
     me: () => request<{ user: User }>("/me"),
     updateProfile: (name: string) =>
       request<{ user: User }>("/me", {

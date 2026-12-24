@@ -33,7 +33,7 @@ export const sessions = pgTable("sessions", {
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, table => [index("sessions_user_id_idx").on(table.userId)]);
 
 export const otpChallenges = pgTable("otp_challenges", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -532,3 +532,9 @@ export const checkoutPricingEvents = pgTable("checkout_pricing_events", {
   changedBy: text("changed_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const authRateLimits = pgTable("auth_rate_limits", {
+  bucketHash: text("bucket_hash").primaryKey(),
+  hits: timestamp("hits", { withTimezone: true }).array().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, table => [index("auth_rate_limits_expiry_idx").on(table.expiresAt)]);

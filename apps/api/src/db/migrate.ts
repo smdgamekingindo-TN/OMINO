@@ -15,6 +15,7 @@ try {
     "0021_catalog_and_request_images.sql",
     "0022_pricing_config.sql",
     "0023_checkout_pricing.sql",
+    "0024_auth_limits.sql",
   ];
   if (schema.installed) {
     files.push(

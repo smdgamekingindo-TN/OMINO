@@ -35,6 +35,8 @@ import {
   users,
 } from "./db/schema";
 import app from "./index";
+import { takeAttempt } from "./lib/auth-limit";
+import { authRateLimits } from "./db/schema";
 import { connectionSettings } from "./db/connection";
 import { hashPassword, hashValue } from "./lib/crypto";
 import { statusFromAge, trackingFromOrder } from "./lib/status";
@@ -174,6 +176,32 @@ after(async () => {
 });
 
 describe("security defaults", () => {
+  it("enforces the same sliding window across concurrent database clients", async () => {
+    const key = "test-login:" + crypto.randomUUID();
+    const digest = hashValue("auth-limit:" + key);
+    try {
+      const attempts = await Promise.all(Array.from({ length: 8 }, () => takeAttempt(key, 3, 60000)));
+      assert.equal(attempts.filter(Boolean).length, 3);
+      await db.update(authRateLimits).set({ hits: [new Date(), new Date(), new Date(0)] })
+        .where(eq(authRateLimits.bucketHash, digest));
+      assert.equal(await takeAttempt(key, 3, 60000), true);
+      assert.equal(await takeAttempt(key, 3, 60000), false);
+    } finally {
+      await db.delete(authRateLimits).where(eq(authRateLimits.bucketHash, digest));
+    }
+  });
+
+  it("keeps Capacitor and native access while excluding unknown browser origins", async () => {
+    const native = await app.request("/health");
+    assert.equal(native.status, 200);
+    const allowed = await app.request("/health", { headers: { Origin: "capacitor://localhost" } });
+    assert.equal(allowed.headers.get("Access-Control-Allow-Origin"), "capacitor://localhost");
+    for (const origin of ["null", "https://unlisted.invalid"]) {
+      const denied = await app.request("/health", { headers: { Origin: origin } });
+      assert.ok(!denied.headers.get("Access-Control-Allow-Origin"));
+    }
+  });
+
   it("requires verified database TLS in production and on Neon", () => {
     const settings = connectionSettings("postgres://db.example/omino?sslmode=disable&ssl=false", true);
     assert.equal(settings.ssl?.rejectUnauthorized, true);
@@ -1934,13 +1962,42 @@ describe("OMINO API endpoints", () => {
     assert.equal(renewedCustomerVerify.status, 200);
     const renewedCustomerSession = await renewedCustomerVerify.json() as { token: string };
 
+    const [currentSession] = await db.select().from(sessions)
+      .where(eq(sessions.tokenHash, hashValue(renewedCustomerSession.token)));
+    const otherDevice = crypto.randomUUID();
+    await db.insert(sessions).values({
+      userId: currentSession.userId,
+      tokenHash: hashValue(otherDevice),
+      expiresAt: new Date(Date.now() + 60000),
+    });
+    const otherHeaders = { Authorization: "Bearer " + otherDevice };
+    assert.equal((await app.request("/auth/logout-all", { method: "POST" })).status, 401);
+    assert.equal((await app.request("/me", { headers: otherHeaders })).status, 200);
+    const logoutEverywhere = await app.request("/auth/logout-all", {
+      method: "POST", headers: { Authorization: "Bearer " + renewedCustomerSession.token },
+    });
+    assert.equal(logoutEverywhere.status, 200);
+    assert.equal((await app.request("/me", { headers: otherHeaders })).status, 401);
+    assert.equal((await app.request("/me", {
+      headers: { Authorization: "Bearer " + renewedCustomerSession.token },
+    })).status, 401);
+
+    const singleDevice = crypto.randomUUID();
+    await db.insert(sessions).values({
+      userId: currentSession.userId,
+      tokenHash: hashValue(singleDevice),
+      expiresAt: new Date(Date.now() + 60000),
+    });
+    assert.equal((await app.request("/me", {
+      headers: { Authorization: "Bearer " + singleDevice },
+    })).status, 200);
     const logoutResponse = await app.request("/auth/logout", {
       method: "POST",
-      headers: { Authorization: `Bearer ${renewedCustomerSession.token}` },
+      headers: { Authorization: `Bearer ${singleDevice}` },
     });
     assert.equal(logoutResponse.status, 200);
     const revokedResponse = await app.request("/me", {
-      headers: { Authorization: `Bearer ${renewedCustomerSession.token}` },
+      headers: { Authorization: `Bearer ${singleDevice}` },
     });
     assert.equal(revokedResponse.status, 401);
 

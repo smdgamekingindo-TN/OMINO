@@ -236,6 +236,26 @@ export default function OrdersScreen() {
           )}
         </View>
 
+        {user && (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.logoutBtn}
+            onPress={() => Alert.alert("Sign out everywhere?", "This signs you out on all phones and browsers, including this one.", [
+              { text: "Cancel", style: "cancel" },
+              { text: "Sign out everywhere", style: "destructive", onPress: async () => {
+                try {
+                  await api.logoutEverywhere();
+                  await logout();
+                } catch {
+                  Alert.alert("Sign-out not confirmed", "Check your connection and try again.");
+                }
+              } },
+            ])}
+          >
+            <Text style={styles.logoutText}>Sign out everywhere</Text>
+          </Pressable>
+        )}
+
         {user && !user.email && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Secure your existing account</Text>
