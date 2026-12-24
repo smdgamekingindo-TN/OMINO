@@ -106,7 +106,7 @@ export default function AdminPage() {
     role: string;
   } | null>(null);
   const [tab, setTab] = useState<AdminTab>("orders");
-  const [navOpen, setNavOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(true);
   const [merchantSearch, setMerchantSearch] = useState("");
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
@@ -793,7 +793,7 @@ export default function AdminPage() {
         <div className="rounded-2xl border border-[#E8E5F2] bg-white p-3 shadow-xs">
           <div className="flex items-center justify-between gap-3">
             <div><p className="text-xs font-extrabold text-[#14181F]">Admin navigation</p><p className="mt-0.5 text-[11px] text-[#706D83]">Current section: {tab.charAt(0).toUpperCase() + tab.slice(1)}</p></div>
-            <button type="button" aria-expanded={navOpen} onClick={() => setNavOpen((open) => !open)} className="rounded-xl border border-[#DCD6FF] bg-[#F4F2FF] px-4 py-2 text-xs font-extrabold text-[#5143B8]">{navOpen ? "Close menu" : "☰ Menu"}</button>
+            <button type="button" aria-expanded={navOpen} onClick={() => setNavOpen((open) => !open)} className="rounded-xl border border-[#DCD6FF] bg-[#F4F2FF] px-4 py-2 text-xs font-extrabold text-[#5143B8]">{navOpen ? "Hide navigation" : "☰ Navigation"}</button>
           </div>
           {navOpen && <nav aria-label="Admin sections" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {([
