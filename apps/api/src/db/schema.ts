@@ -513,3 +513,14 @@ export const partnerApplications = pgTable("partner_applications", {
   uniqueIndex("partner_pending_email").on(table.role, table.email),
   check("partner_role", sql`${table.role} in ('merchant', 'rider')`),
 ]);
+
+export const pricingConfigHistory = pgTable("pricing_config_history", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  deliveryFeePaise: integer("delivery_fee_paise").notNull(),
+  handlingFeePaise: integer("handling_fee_paise").notNull(),
+  smallCartFeePaise: integer("small_cart_fee_paise").notNull(),
+  freeDeliveryThresholdPaise: integer("free_delivery_threshold_paise").notNull(),
+  smallCartThresholdPaise: integer("small_cart_threshold_paise").notNull(),
+  changedBy: text("changed_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
