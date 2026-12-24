@@ -84,6 +84,7 @@ export default function AdminApp() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [adminOrders, setAdminOrders] = useState<AdminOrder[]>([]);
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [productSearch, setProductSearch] = useState("");
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
@@ -685,6 +686,7 @@ export default function AdminApp() {
 
   async function openTab(tab: AdminTab) {
     setActiveTab(tab);
+    setMenuOpen(false);
     if (!token) return;
     setBusy(true); setError("");
     try {
@@ -828,23 +830,16 @@ export default function AdminApp() {
         ) : (
           <>
             <View style={styles.toolbar}>
-              <Text style={styles.heading}>Operations</Text>
-              <Pressable onPress={refresh} disabled={busy}><Text style={styles.link}>Refresh</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(v => !v)} style={styles.secondary}><Text style={styles.secondaryText}>{menuOpen ? "Close menu" : "☰ Menu"}</Text></Pressable>
+              <Text style={styles.heading}>{activeTab === "areas" ? "Service areas" : activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}</Text>
+              <Pressable accessibilityRole="button" onPress={refresh} disabled={busy}><Text style={styles.link}>Refresh</Text></Pressable>
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
-              <Pressable onPress={() => openTab("overview")} style={[styles.tab, activeTab === "overview" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "overview" && styles.tabTextActive]}>Overview</Text></Pressable>
-              <Pressable onPress={() => openTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>Orders</Text></Pressable>
-              <Pressable onPress={() => openTab("products")} style={[styles.tab, activeTab === "products" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "products" && styles.tabTextActive]}>Products</Text></Pressable>
-              <Pressable onPress={() => openTab("applications")} style={[styles.tab, activeTab === "applications" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "applications" && styles.tabTextActive]}>Approvals ({overview?.applications?.length ?? 0})</Text></Pressable>
-              <Pressable onPress={() => openTab("merchants")} style={[styles.tab, activeTab === "merchants" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "merchants" && styles.tabTextActive]}>Merchants</Text></Pressable>
-              <Pressable onPress={() => openTab("riders")} style={[styles.tab, activeTab === "riders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "riders" && styles.tabTextActive]}>Riders</Text></Pressable>
-              <Pressable onPress={() => openTab("support")} style={[styles.tab, activeTab === "support" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "support" && styles.tabTextActive]}>Support</Text></Pressable>
-              <Pressable onPress={() => openTab("banners")} style={[styles.tab, activeTab === "banners" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "banners" && styles.tabTextActive]}>Banners</Text></Pressable>
-              <Pressable onPress={() => openTab("announcements")} style={[styles.tab, activeTab === "announcements" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "announcements" && styles.tabTextActive]}>Announcements</Text></Pressable>
-              <Pressable onPress={() => openTab("areas")} style={[styles.tab, activeTab === "areas" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "areas" && styles.tabTextActive]}>Service Areas</Text></Pressable>
-              <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
-              <Pressable onPress={() => openTab("refunds")} style={[styles.tab, activeTab === "refunds" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "refunds" && styles.tabTextActive]}>Refunds</Text></Pressable>
-            </ScrollView>
+            {menuOpen && <View style={styles.menuPanel}>
+              {([{ title: "Operations", items: [["overview", "Overview"], ["orders", "Orders"], ["products", "Products"], ["areas", "Service areas"]] }, { title: "Partners", items: [["applications", "Approvals"], ["merchants", "Merchants"], ["riders", "Riders"]] }, { title: "Growth & support", items: [["coupons", "Coupons"], ["banners", "Banners"], ["announcements", "Announcements"], ["support", "Support"], ["refunds", "Refunds"]] }] as { title: string; items: [AdminTab, string][] }[]).map(group => <View key={group.title} style={{ gap: 8 }}>
+                <Text style={styles.menuHeading}>{group.title}</Text>
+                <View style={styles.grid}>{group.items.map(([id, label]) => <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: activeTab === id }} onPress={() => void openTab(id)} style={[styles.menuItem, activeTab === id && styles.tabActive]}><Text style={[styles.tabText, activeTab === id && styles.tabTextActive]}>{label}{id === "applications" ? " (" + (overview?.applications?.length ?? 0) + ")" : ""}</Text></Pressable>)}</View>
+              </View>)}
+            </View>}
             {busy && <ActivityIndicator color="#176B38" />}
             {(activeTab === "applications" || activeTab === "merchants") ? (
               <View style={{ gap: 12 }}>
@@ -1360,6 +1355,9 @@ const styles = StyleSheet.create({
   primaryText: { color: "#FFFFFF", fontWeight: "900" },
   toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   link: { color: "#176B38", fontWeight: "800" },
+  menuPanel: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#DDE7DA", borderRadius: 16, padding: 14, gap: 16 },
+  menuHeading: { color: "#53665A", fontSize: 12, fontWeight: "800", textTransform: "uppercase" },
+  menuItem: { width: "47%", flexGrow: 1, minHeight: 48, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: "#DDE7DA", justifyContent: "center" },
   tabs: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#DDE7DA", padding: 5, borderRadius: 13 },
   tab: { minWidth: 84, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 9, alignItems: "center", justifyContent: "center" },
   tabActive: { backgroundColor: "#EAF5E8" },
