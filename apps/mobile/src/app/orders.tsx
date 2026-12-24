@@ -244,6 +244,7 @@ export default function OrdersScreen() {
             {migrationSent && <>
               <TextInput value={migrationCode} onChangeText={(v) => setMigrationCode(v.replace(/\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit email code" style={styles.input} />
               <View style={styles.passwordRow}><TextInput value={migrationPassword} onChangeText={setMigrationPassword} secureTextEntry={!showMigrationPassword} autoCapitalize="none" autoCorrect={false} placeholder="New password (10+ characters)" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowMigrationPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showMigrationPassword ? "Hide" : "Show"}</Text></Pressable></View>
+              <Text style={styles.subtitle}>Verification email sent? Check your Inbox and Spam/Junk folder.</Text>
               {!!migrationDevOtp && <Text style={styles.err}>Development OTP: {migrationDevOtp}</Text>}
             </>}
             <Pressable disabled={migrationBusy || !migrationEmail.trim() || (migrationSent && (migrationCode.length !== 6 || migrationPassword.length < 10))} style={styles.btn} onPress={async () => {
@@ -287,6 +288,7 @@ export default function OrdersScreen() {
             ) : authMode === "verify" ? (
               <View style={{ gap: 6 }}>
                 <Text style={styles.fieldLabel}>Email verification code</Text>
+                <Text style={styles.subtitle}>Check your Inbox and Spam/Junk folder for the verification code.</Text>
                 <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, ""))} maxLength={6} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" accessibilityLabel="Six-digit email code" placeholder="000000" style={[styles.input, styles.code]} />
               </View>
             ) : null}
@@ -304,7 +306,7 @@ export default function OrdersScreen() {
                 <Pressable disabled={authBusy} onPress={() => switchMode("login")}><Text style={styles.linkText}>Back to login</Text></Pressable>
               )}
             </View>
-            {resetSent && <Animated.Text entering={enterPanel} accessibilityLiveRegion="polite" style={{ color: "#167445" }}>If that account exists, check your email for a reset link.</Animated.Text>}
+            {resetSent && <Animated.Text entering={enterPanel} accessibilityLiveRegion="polite" style={{ color: "#167445" }}>If that account exists, check your Inbox and Spam/Junk folder for a reset link.</Animated.Text>}
             {err && <Animated.Text entering={enterPanel} accessibilityRole="alert" style={styles.err}>{err}</Animated.Text>}
           </Animated.View>
         ) : orders.length === 0 ? (
