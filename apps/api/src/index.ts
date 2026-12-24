@@ -1518,6 +1518,16 @@ async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null 
   return bill;
 }
 
+app.post("/cart/quote", async (c) => {
+  const input = z.object({
+    couponCode: z.string().max(64).nullable().optional(),
+    tipPaise: z.number().int().min(0).max(100000).default(0),
+  }).parse(await c.req.json());
+  const cart = await readCart(c.get("cartId"));
+  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, input.couponCode, input.tipPaise, Boolean(c.get("user")?.hasOminoPass));
+  return c.json({ bill });
+});
+
 app.post("/orders", async (c) => {
   const user = requireUser(c.get("user"));
   const body = placeOrderSchema.parse(await c.req.json());
