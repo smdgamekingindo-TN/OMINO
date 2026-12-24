@@ -1,6 +1,6 @@
 /**
- * OMINO mobile theme — mirrors the web app tokens (apps/web/src/app/globals.css).
- * Canvas / Iris / Lavender / Midnight palette, same values as the web apps.
+ * OMINO mobile theme — shared brand tokens.
+ * Forest green and fresh botanical neutrals, aligned with the OMINO logo.
  */
 
 import '@/global.css';
@@ -10,10 +10,10 @@ import { Platform } from 'react-native';
 export const Colors = {
   light: {
     text: '#14181F',
-    background: '#F7F6FC',
-    backgroundElement: '#EFEDFF',
-    backgroundSelected: '#DCD7FF',
-    textSecondary: '#706D83',
+    background: '#F5F8F3',
+    backgroundElement: '#EAF5E8',
+    backgroundSelected: '#D5EACF',
+    textSecondary: '#53665A',
   },
   dark: {
     text: '#EDF2F7',
@@ -48,26 +48,26 @@ export const Fonts = Platform.select({
 });
 
 export const OminoTheme = {
-  primary: '#6554D9',
-  primaryStrong: '#5141C5',
-  primarySoft: '#EFEDFF',
-  primaryBorder: '#D7D1FF',
-  midnight: '#17152B',
-  lavender: '#B7ADFF',
+  primary: '#176B38',
+  primaryStrong: '#0D512A',
+  primarySoft: '#EAF5E8',
+  primaryBorder: '#C9E2C4',
+  midnight: '#07391C',
+  lavender: '#A5D96B',
   coral: '#FF806E',
   // Backward-compatible aliases for screens not yet migrated.
-  green: '#6554D9',
-  greenDark: '#5141C5',
-  greenSoft: '#EFEDFF',
-  yellow: '#17152B',
-  canvas: '#F7F6FC',
+  green: '#176B38',
+  greenDark: '#0D512A',
+  greenSoft: '#EAF5E8',
+  yellow: '#07391C',
+  canvas: '#F5F8F3',
   page: '#F6F8FA',
-  cartCanvas: '#F5F7FD',
+  cartCanvas: '#F1F6EF',
   surface: '#FFFFFF',
-  border: '#E8E5F2',
+  border: '#DDE7DA',
   ink: '#14181F',
   title: '#1F1F1F',
-  muted: '#706D83',
+  muted: '#53665A',
   mutedSoft: '#525C6A',
   zinc: '#71717A',
   dealBlue: '#2563EB',
@@ -80,7 +80,7 @@ export const OminoTheme = {
   star: '#FBBF24',
 } as const;
 
-export const OminoBrand = { primary: "#6554D9", primaryStrong: "#5141C5", midnight: "#17152B", lavender: "#EFEDFF", coral: "#FF806E", canvas: "#F7F6FC", ink: "#14181F", muted: "#706D83", border: "#E8E5F2" } as const;
+export const OminoBrand = { primary: "#176B38", primaryStrong: "#0D512A", midnight: "#07391C", lavender: "#EAF5E8", coral: "#FF806E", canvas: "#F5F8F3", ink: "#14181F", muted: "#53665A", border: "#DDE7DA" } as const;
 
 export const Spacing = {
   half: 2,
