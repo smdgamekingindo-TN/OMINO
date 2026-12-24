@@ -19,7 +19,7 @@ import { discountPercent, formatInr, type Category, type ComboCrate, type Produc
 import { ProductCard } from "@/components/ProductCard";
 import { OminoTheme } from "@/constants/theme";
 import { useOmino } from "@/context/OminoContext";
-import { api } from "@/lib/api";
+import { api, mobileStorage } from "@/lib/api";
 
 const SEARCH_HINTS = [
   'Search "paracetamol"',
@@ -288,7 +288,7 @@ export default function HomeScreen() {
               )}
             </Pressable>
             <Pressable onPress={() => router.push("/orders")} style={styles.loginBtn}>
-              <Text style={styles.loginBtnText} numberOfLines={1}>{user ? "Account" : "Login"}</Text>
+              <Text style={styles.loginBtnText} numberOfLines={1}>{user || mobileStorage.getToken() ? "Account" : "Login"}</Text>
             </Pressable>
           </View>
         </View>
