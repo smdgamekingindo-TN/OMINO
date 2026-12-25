@@ -100,6 +100,7 @@ export async function fetchRazorpayPayment(paymentId: string): Promise<RazorpayP
   const response = await fetch(
     `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`,
     {
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`,
       },
@@ -165,6 +166,7 @@ export async function fetchRazorpayRefund(refundId: string): Promise<RazorpayRef
   const response = await fetch(
     `https://api.razorpay.com/v1/refunds/${encodeURIComponent(refundId)}`,
     {
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`,
       },

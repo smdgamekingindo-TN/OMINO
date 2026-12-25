@@ -2,6 +2,7 @@ import { httpObservability } from "./lib/http-observability";
 import { shopRevisions } from "./db/schema";
 import { defaultShop, shopSchema, type Shop } from "@omino/shared";
 import { enforceLimits } from "./lib/request-limits";
+import { catalogCache } from "./lib/catalog-cache";
 import { checkoutPricingEvents, pricingConfigHistory } from "./db/schema";
 import { hashPartnerPassword } from "./lib/crypto";
 import { z } from "zod";
@@ -1326,7 +1327,7 @@ app.get("/home", async (c) => {
 });
 
 app.get("/categories", async (c) => {
-  return c.json({ categories: await categoryTree() });
+  return c.json({ categories: await catalogCache.categories(categoryTree) });
 });
 
 app.get("/categories/:id/products", async (c) => {
@@ -2257,6 +2258,7 @@ app.post("/admin/categories", async (c) => {
       sortOrder: 0,
     })
     .returning(categoryFields);
+  await catalogCache.invalidateCategories();
   return c.json({ category: created });
 });
 
@@ -2266,6 +2268,7 @@ app.patch("/admin/categories/:id", async (c) => {
   const [category] = await db.update(categories).set(body)
     .where(eq(categories.id, resourceId.parse(c.req.param("id")))).returning(categoryFields);
   if (!category) return c.json({ error: "Category not found" }, 404);
+  await catalogCache.invalidateCategories();
   return c.json({ category });
 });
 
@@ -2764,7 +2767,8 @@ app.post("/merchant/auth/logout", async (c) => {
 
 app.get("/merchant/orders", async (c) => {
   const merchant = await requireMerchant(c);
-  const rows = await db.select({
+  const page = optionalOrderPage(c.req.query("limit"), c.req.query("offset"));
+  const query = db.select({
     id: merchantOrderFulfillments.id,
     orderId: merchantOrderFulfillments.orderId,
     status: merchantOrderFulfillments.status,
@@ -2779,12 +2783,13 @@ app.get("/merchant/orders", async (c) => {
     .from(merchantOrderFulfillments)
     .innerJoin(orders, eq(merchantOrderFulfillments.orderId, orders.id))
     .where(and(eq(merchantOrderFulfillments.merchantId, merchant.id), isNull(orders.cancelledAt)))
-    .orderBy(desc(orders.createdAt))
-    .limit(100);
+    .orderBy(desc(orders.createdAt), desc(orders.id));
+  const limitedRows = page ? await query.limit(page.limit + 1).offset(page.offset) : await query.limit(100);
+  const rows = page ? limitedRows.slice(0, page.limit) : limitedRows;
 
-  const merchantOrders = [];
-  for (const row of rows) {
-    const items = await db.select({
+  const [itemRows, customerRows, addressRows] = rows.length ? await Promise.all([
+    db.select({
+      orderId: orderItems.orderId,
       productId: orderItems.productId,
       name: orderItems.name,
       unit: orderItems.unit,
@@ -2793,13 +2798,23 @@ app.get("/merchant/orders", async (c) => {
       pricePaise: orderItems.pricePaise,
     })
       .from(orderItems)
-      .where(and(eq(orderItems.orderId, row.orderId), eq(orderItems.merchantId, merchant.id)));
-    const [customer] = await db.select({ name: users.name, phone: users.phone })
-      .from(users).where(eq(users.id, row.userId)).limit(1);
-    const [address] = await db.select({
-      label: addresses.label, line1: addresses.line1, line2: addresses.line2,
+      .where(and(inArray(orderItems.orderId, rows.map((row) => row.orderId)), eq(orderItems.merchantId, merchant.id))),
+    db.select({ id: users.id, name: users.name, phone: users.phone }).from(users)
+      .where(inArray(users.id, [...new Set(rows.map((row) => row.userId))])),
+    db.select({
+      id: addresses.id, label: addresses.label, line1: addresses.line1, line2: addresses.line2,
       landmark: addresses.landmark, pincode: addresses.pincode, city: addresses.city,
-    }).from(addresses).where(eq(addresses.id, row.addressId)).limit(1);
+    }).from(addresses).where(inArray(addresses.id, [...new Set(rows.map((row) => row.addressId))])),
+  ]) : [[], [], []] as const;
+  const itemsByOrder = groupBy(itemRows.slice(), (row) => row.orderId);
+  const customers = new Map(customerRows.map((row) => [row.id, row]));
+  const deliveryAddresses = new Map(addressRows.map(({ id, ...address }) => [id, address]));
+
+  const merchantOrders = [];
+  for (const row of rows) {
+    const items = (itemsByOrder.get(row.orderId) ?? []).map(({ orderId: _orderId, ...item }) => item);
+    const customer = customers.get(row.userId);
+    const address = deliveryAddresses.get(row.addressId);
     merchantOrders.push({
       id: row.orderId,
       status: row.status,
@@ -2817,6 +2832,7 @@ app.get("/merchant/orders", async (c) => {
   return c.json({
     merchant: { id: merchant.id, name: merchant.name, email: merchant.email, phone: merchant.phone, address: merchant.address },
     orders: merchantOrders,
+    ...(page ? { ...page, hasMore: limitedRows.length > page.limit } : {}),
   });
 });
 
