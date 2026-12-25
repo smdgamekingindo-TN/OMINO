@@ -22,10 +22,11 @@ function driveConfig() {
   return { clientId, clientSecret, refreshToken, folderId };
 }
 
-async function accessToken(): Promise<string> {
+async function accessToken(signal?: AbortSignal): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
   const config = driveConfig();
   const response = await fetch("https://oauth2.googleapis.com/token", {
+    signal,
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -61,8 +62,9 @@ function parseImageDataUrl(dataUrl: string) {
 
 export async function uploadDriveImage(dataUrl: string, fileName: string): Promise<string> {
   const config = driveConfig();
-  const token = await accessToken();
   const { mimeType, bytes } = parseImageDataUrl(dataUrl);
+  const signal = AbortSignal.timeout(20_000);
+  const token = await accessToken(signal);
   const boundary = `omino_drive_${randomUUID().replace(/-/g, "")}`;
   const metadata = JSON.stringify({
     name: fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120),
@@ -75,6 +77,7 @@ export async function uploadDriveImage(dataUrl: string, fileName: string): Promi
     Buffer.from(`\r\n--${boundary}--`),
   ]);
   const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", {
+    signal,
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
