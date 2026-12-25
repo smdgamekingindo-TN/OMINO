@@ -2022,7 +2022,7 @@ describe("OMINO API endpoints", () => {
       .values({
         email: adminEmail,
         name: "Test Admin",
-        passwordHash: hashPassword("Secret123!"),
+        passwordHash: await hashPassword("Secret123!"),
         role: "superadmin",
         isActive: true,
       })

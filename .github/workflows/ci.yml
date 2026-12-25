@@ -124,6 +124,8 @@ jobs:
         run: pnpm --filter @omino/api db:seed
 
       - name: Run API integration tests
+        env:
+          OMINO_PASSWORD_HASH_WRITE: "argon2id"
         timeout-minutes: 4
         run: pnpm --filter @omino/api test
 

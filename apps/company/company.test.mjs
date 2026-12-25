@@ -20,6 +20,7 @@ test("all three web and Android links can be set independently", async () => {
     const original = await read();
     assert.equal(original.includes("{{"), false);
     assert.equal((original.match(/class="download"/g) || []).length, 3);
+    assert.match(original, /<img class="scene"[^>]*width="600" height="432"/);
     for (const role of ["customer", "rider", "merchant"]) {
       assert.ok(original.includes(`https://github.com/smdgamekingindo-TN/OMINO/releases/latest/download/omino-${role}.apk`));
     }
