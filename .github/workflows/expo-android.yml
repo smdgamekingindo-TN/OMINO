@@ -106,7 +106,7 @@ jobs:
               const [file, variant, expectedPackage] = process.argv.slice(1);
               const config = JSON.parse(fs.readFileSync(file, "utf8"));
               const errors = [];
-              if (config.slug !== "omino-client") errors.push("EAS slug mismatch: " + config.slug);
+              if (config.slug !== "omino-services") errors.push("EAS slug mismatch: " + config.slug);
               if (config.android?.package !== expectedPackage) errors.push("Android package mismatch: " + config.android?.package);
               if (config.extra?.ominoAppVariant !== variant) errors.push("variant mismatch: " + config.extra?.ominoAppVariant);
               if (config.extra?.apiUrl !== "https://omino-balancer.de.deplexo.com") errors.push("production API URL mismatch");

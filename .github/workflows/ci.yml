@@ -13,6 +13,7 @@ on:
       - readiness/backend-first-main
       - audit/restore-neon-portability
       - readiness/restore-cli
+      - readiness/expo-account-relink
   workflow_dispatch:
 
 permissions:
@@ -162,7 +163,7 @@ jobs:
           const [file, variant, expectedPackage] = process.argv.slice(2);
           const config = JSON.parse(fs.readFileSync(file, "utf8"));
           const failures = [];
-          if (config.slug !== "omino-client") failures.push("unexpected EAS slug: " + config.slug);
+          if (config.slug !== "omino-services") failures.push("unexpected EAS slug: " + config.slug);
           if (config.android?.package !== expectedPackage) failures.push("unexpected Android package: " + config.android?.package);
           if (config.extra?.ominoAppVariant !== variant) failures.push("wrong app variant: " + config.extra?.ominoAppVariant);
           if (config.extra?.apiUrl !== "https://omino-balancer.de.deplexo.com") failures.push("wrong production API URL: " + config.extra?.apiUrl);

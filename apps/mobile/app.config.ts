@@ -23,7 +23,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: variant.name,
     icon: `./assets/omino-${requested}.png`,
     // All app variants share one EAS project; keep its registered slug stable.
-    slug: "omino-client",
+    slug: "omino-services",
     scheme: variant.scheme,
     plugins: [...(config.plugins ?? []), ["expo-secure-store", { configureAndroidBackup: true }], ["expo-notifications", { defaultChannel: "omino_updates", color: "#B7F36B" }]],
     version: process.env.OMINO_APP_VERSION ?? config.version ?? "1.0.0",
