@@ -5,7 +5,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { appendFile, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { multipartBody } from "./backup-multipart.mjs";
 import { pipeline } from "node:stream/promises";
 import { BACKUP_VERIFIED_PROPERTY, BACKUP_VERIFIED_VALUE, getDriveToken } from "./verify-drive-backup.mjs";
 
@@ -110,7 +110,7 @@ async function main() {
     const suffix = Buffer.from(`\r\n--${boundary}--`);
     const fileSize = (await stat(encryptedPath)).size;
     const expectedMd5 = await md5File(encryptedPath);
-    const body = Readable.from([prefix, createReadStream(encryptedPath), suffix]);
+    const body = multipartBody(prefix, createReadStream(encryptedPath), suffix);
     const token = await getDriveToken();
     const response = await fetch(
       "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,size,md5Checksum",
@@ -125,7 +125,7 @@ async function main() {
         body,
         duplex: "half",
       },
-    );
+    ).catch(() => { throw new Error("Google Drive upload request failed while sending encrypted backup"); });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.id) {
       throw new Error(result.error?.message ?? "Google Drive backup upload failed");
