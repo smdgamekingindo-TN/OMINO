@@ -1410,7 +1410,7 @@ function PricingPanel({ token }: { token: string }) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Unable to preview charges");
       const bill = data.bill;
-      setPreview("Cart ₹" + amount.toFixed(2) + " · Delivery ₹" + (bill.deliveryFeePaise / 100).toFixed(2) + " · Handling ₹" + (bill.handlingFeePaise / 100).toFixed(2) + " · Total ₹" + (bill.totalPaise / 100).toFixed(2));
+      setPreview("Cart ₹" + amount.toFixed(2) + " · Delivery ₹" + (bill.deliveryFeePaise / 100).toFixed(2) + " · Handling ₹" + (bill.handlingFeePaise / 100).toFixed(2) + " · Small-cart ₹" + (bill.smallCartFeePaise / 100).toFixed(2) + " · Total ₹" + (bill.grandTotalPaise / 100).toFixed(2));
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to preview charges"); }
     finally { setLoading(false); }
   }
