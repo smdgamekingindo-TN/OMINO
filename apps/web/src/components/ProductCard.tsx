@@ -10,9 +10,10 @@ type Props = {
   product: Product;
   onSelect?: (product: Product) => void;
   className?: string;
+  eagerImage?: boolean;
 };
 
-export function ProductCard({ product, onSelect, className = "" }: Props) {
+export function ProductCard({ product, onSelect, className = "", eagerImage = false }: Props) {
   const { getQty, setItemQty, isFavorite, toggleFavorite } = useOmino();
   const [imgFailed, setImgFailed] = useState(false);
   const qty = getQty(product.id);
@@ -55,6 +56,7 @@ export function ProductCard({ product, onSelect, className = "" }: Props) {
             <img
               src={imageSource(product.imageUrl)}
               alt={product.name}
+              loading={eagerImage ? "eager" : "lazy"}
               onError={() => setImgFailed(true)}
               className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
             />

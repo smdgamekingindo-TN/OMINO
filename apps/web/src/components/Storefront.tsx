@@ -310,10 +310,11 @@ export function Storefront() {
               </div>
             ) : (
               <div className="omino-stagger grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6">
-                {savedProducts.map((product) => (
+                {savedProducts.map((product, index) => (
                   <ProductCard
                     key={product.id}
                     product={product}
+                    eagerImage={index < 2}
                     onSelect={setSelectedProduct}
                   />
                 ))}
@@ -351,10 +352,11 @@ export function Storefront() {
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6">
                 <div className="col-span-full flex justify-end">{sortControl}</div>
-                {sortedProducts.map((product) => (
+                {sortedProducts.map((product, index) => (
                   <ProductCard
                     key={product.id}
                     product={product}
+                    eagerImage={index < 2}
                     onSelect={setSelectedProduct}
                   />
                 ))}
@@ -440,10 +442,11 @@ export function Storefront() {
                       </h2>
                     </div>
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                      {sortedProducts.map((product) => (
+                      {sortedProducts.map((product, index) => (
                         <ProductCard
                           key={product.id}
                           product={product}
+                          eagerImage={index < 2}
                           onSelect={setSelectedProduct}
                         />
                       ))}
@@ -632,10 +635,11 @@ export function Storefront() {
               ))}
             </div>}
             {selected && !filteredShelves.length && <p>No products match this filter. Tap it again to clear.</p>}
-            {filteredShelves.map((shelf) => (
+            {filteredShelves.map((shelf, index) => (
               <ShelfRow
                 key={shelf.id}
                 shelf={shelf}
+                eagerImages={index === 0}
                 remaining={shelf.endsAt ? countdown(shelf.endsAt, now) : ""}
                 onSeeAll={selectCategory}
                 onSelectProduct={setSelectedProduct}
@@ -698,10 +702,12 @@ export function Storefront() {
 function ShelfRow({
   shelf,
   remaining,
+  eagerImages = false,
   onSeeAll,
   onSelectProduct,
 }: {
   remaining?: string;
+  eagerImages?: boolean;
   shelf: {
     id: string;
     title: string;
@@ -764,10 +770,11 @@ function ShelfRow({
         ref={rowRef}
         className="no-scrollbar flex gap-3 overflow-x-auto pb-2"
       >
-        {shelf.products.map((product) => (
+        {shelf.products.map((product, index) => (
           <ProductCard
             key={product.id}
             product={product}
+            eagerImage={eagerImages && index < 2}
             onSelect={onSelectProduct}
             className="w-[172px] shrink-0 sm:w-[184px]"
           />

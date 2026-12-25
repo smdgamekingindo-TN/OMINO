@@ -23,6 +23,7 @@ async function getAccessToken(): Promise<string> {
   }
 
   const response = await fetch("https://oauth2.googleapis.com/token", {
+    signal: AbortSignal.timeout(8_000),
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -110,6 +111,7 @@ export async function sendEmail(input: {
   const raw = encodeBase64Url(`${headers.join(crlf)}${crlf}${crlf}${body}`);
   const accessToken = await getAccessToken();
   const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+    signal: AbortSignal.timeout(12_000),
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
