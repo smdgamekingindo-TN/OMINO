@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import MapView, { Marker, Polyline } from "react-native-maps";
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { deliveryDirections, validPoint, formatInr, type OrderStatus } from "@omino/shared";
 import { useOmino } from "@/context/OminoContext";
@@ -398,6 +399,30 @@ export default function OrdersScreen() {
                         ? "Delivery completed"
                         : order.status === "cancelled" ? "Tracking ended" : "Tracking starts after pickup."}
                   </Text>
+                  {order.status === "out_for_delivery" && order.tracking?.riderLocationLive &&
+                    validPoint(order.tracking.riderCoords) && validPoint(order.tracking.customerCoords) && (
+                    <View style={{ height: 240, borderRadius: 12, overflow: "hidden" }}>
+                      <MapView
+                        style={{ flex: 1 }}
+                        region={{
+                          latitude: (order.tracking.riderCoords.lat + order.tracking.customerCoords.lat) / 2,
+                          longitude: (order.tracking.riderCoords.lng + order.tracking.customerCoords.lng) / 2,
+                          latitudeDelta: Math.max(0.012, Math.abs(order.tracking.riderCoords.lat - order.tracking.customerCoords.lat) * 1.7),
+                          longitudeDelta: Math.max(0.012, Math.abs(order.tracking.riderCoords.lng - order.tracking.customerCoords.lng) * 1.7),
+                        }}
+                      >
+                        <Marker coordinate={{ latitude: order.tracking.riderCoords.lat, longitude: order.tracking.riderCoords.lng }} title="Delivery rider" description="Latest reported rider position" pinColor="#176B38" />
+                        <Marker coordinate={{ latitude: order.tracking.customerCoords.lat, longitude: order.tracking.customerCoords.lng }} title="Delivery address" pinColor="#243D68" />
+                        <Polyline coordinates={[
+                          { latitude: order.tracking.riderCoords.lat, longitude: order.tracking.riderCoords.lng },
+                          { latitude: order.tracking.customerCoords.lat, longitude: order.tracking.customerCoords.lng },
+                        ]} strokeColor="#176B38" strokeWidth={3} lineDashPattern={[8, 6]} />
+                      </MapView>
+                      <Text style={{ fontSize: 11, color: "#53665A", paddingVertical: 4 }}>
+                        Dashed line shows direction only, not the road route. Tap View route for driving directions.
+                      </Text>
+                    </View>
+                  )}
                   <DeliveryProgress progress={progress} status={order.status} />
                 </View>
 
