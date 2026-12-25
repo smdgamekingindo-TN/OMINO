@@ -6,13 +6,26 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const REQUIRED_TABLES = ["users", "orders", "order_items", "products"];
-const EMPTY_SQL = `
+export const EMPTY_SQL = `
+WITH allowed_extensions AS (
+  SELECT oid FROM pg_extension WHERE extname IN ('plpgsql','pg_session_jwt')
+), member AS (
+  SELECT d.classid, d.objid FROM pg_depend d
+  JOIN allowed_extensions e ON e.oid = d.refobjid
+  WHERE d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e' AND d.objsubid = 0
+), outside_system_schema AS (
+  SELECT oid FROM pg_namespace WHERE nspname NOT IN ('pg_catalog','information_schema','pg_toast')
+)
 SELECT NOT EXISTS (
-  SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public','pg_catalog','information_schema','pg_toast')
-  UNION ALL SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace
-  UNION ALL SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-  UNION ALL SELECT 1 FROM pg_type WHERE typnamespace = 'public'::regnamespace
-  UNION ALL SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql'
+  SELECT 1 FROM outside_system_schema n WHERE n.oid <> 'public'::regnamespace
+    AND NOT EXISTS (SELECT 1 FROM member m WHERE m.classid = 'pg_namespace'::regclass AND m.objid = n.oid)
+  UNION ALL SELECT 1 FROM pg_class c JOIN outside_system_schema n ON n.oid = c.relnamespace
+    WHERE NOT EXISTS (SELECT 1 FROM member m WHERE m.classid = 'pg_class'::regclass AND m.objid = c.oid)
+  UNION ALL SELECT 1 FROM pg_proc p JOIN outside_system_schema n ON n.oid = p.pronamespace
+    WHERE NOT EXISTS (SELECT 1 FROM member m WHERE m.classid = 'pg_proc'::regclass AND m.objid = p.oid)
+  UNION ALL SELECT 1 FROM pg_type t JOIN outside_system_schema n ON n.oid = t.typnamespace
+    WHERE NOT EXISTS (SELECT 1 FROM member m WHERE m.classid = 'pg_type'::regclass AND m.objid = t.oid)
+  UNION ALL SELECT 1 FROM pg_extension e WHERE NOT EXISTS (SELECT 1 FROM allowed_extensions a WHERE a.oid = e.oid)
   UNION ALL SELECT 1 FROM pg_largeobject_metadata
 )`;
 const COUNT_SQL = REQUIRED_TABLES.map(table =>
@@ -29,8 +42,9 @@ export function authorizeTarget(raw, { sourceHost, confirmHost, confirmDb, allow
   if (!["postgres:", "postgresql:"].includes(url.protocol) || !url.username || !url.hostname || url.hash ||
       !/^\/[a-zA-Z0-9_-]+$/.test(url.pathname) ||
       (!hostname(url.hostname) && !loopback.has(url.hostname)) ||
-      [...url.searchParams.keys()].some(key => key !== "sslmode") || url.searchParams.getAll("sslmode").length > 1) {
-    throw new Error("Use a direct PostgreSQL URL with an explicit username and simple database name; only sslmode is accepted.");
+      [...url.searchParams.keys()].some(key => !["sslmode", "channel_binding"].includes(key)) ||
+      ["sslmode", "channel_binding"].some(key => url.searchParams.getAll(key).length > 1)) {
+    throw new Error("Use a direct PostgreSQL URL with an explicit username and simple database name; only sslmode and channel_binding are accepted.");
   }
   const host = url.hostname.toLowerCase();
   const db = url.pathname.slice(1);
@@ -43,6 +57,9 @@ export function authorizeTarget(raw, { sourceHost, confirmHost, confirmDb, allow
   if (confirmHost !== (url.port ? `${host}:${port}` : host) || confirmDb !== db)
     throw new Error("Target host and database did not match --confirm-host and --confirm-db.");
   const mode = url.searchParams.get("sslmode");
+  const binding = url.searchParams.get("channel_binding");
+  if ((binding && !["require", "prefer"].includes(binding)) || (binding && loopback.has(host)))
+    throw new Error("Hosted channel_binding must be require or prefer, and is not used for loopback.");
   if (loopback.has(host)) {
     if (!allowLoopback || (mode && mode !== "disable")) throw new Error("Loopback requires --allow-loopback and no TLS option other than disable.");
   } else if (mode && !["require", "verify-ca", "verify-full"].includes(mode)) {
@@ -62,7 +79,7 @@ export function authorizeTarget(raw, { sourceHost, confirmHost, confirmDb, allow
     PGCONNECT_TIMEOUT: "10",
     PGAPPNAME: "omino-recovery",
     PGSSLMODE: loopback.has(host) ? "disable" : "verify-full",
-    ...(!loopback.has(host) ? { PGSSLROOTCERT: "system" } : {}),
+    ...(!loopback.has(host) ? { PGSSLROOTCERT: "system", PGCHANNELBINDING: binding ?? "prefer" } : {}),
   };
 }
 

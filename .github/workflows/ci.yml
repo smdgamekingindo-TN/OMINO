@@ -67,6 +67,8 @@ jobs:
           npm test
 
       - name: Validate backup scripts and encryption
+        env:
+          OMINO_RESTORE_CI_TEST: "1"
         run: |
           node --check scripts/backup-db-to-drive.mjs
           node --check scripts/check-drive-backup-due.mjs
