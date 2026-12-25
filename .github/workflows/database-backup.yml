@@ -15,11 +15,14 @@ concurrency:
 jobs:
   backup:
     name: Dump, encrypt and upload PostgreSQL backup
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    container: postgres:18-bookworm
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Validate backup configuration
         shell: bash
@@ -31,18 +34,30 @@ jobs:
           GOOGLE_DRIVE_REFRESH_TOKEN: ${{ secrets.GOOGLE_DRIVE_REFRESH_TOKEN }}
           GOOGLE_DRIVE_BACKUP_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_BACKUP_FOLDER_ID }}
         run: |
+          missing=0
           for name in DATABASE_URL OMINO_BACKUP_ENCRYPTION_KEY GOOGLE_DRIVE_CLIENT_ID GOOGLE_DRIVE_CLIENT_SECRET GOOGLE_DRIVE_REFRESH_TOKEN GOOGLE_DRIVE_BACKUP_FOLDER_ID; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing GitHub Actions secret: $name"
-              exit 1
+              missing=1
             fi
           done
+          if (( missing )); then exit 1; fi
           echo "Backup configuration is present."
 
-      - name: Install PostgreSQL client
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify PostgreSQL 18 tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
+          set -euo pipefail
+          for tool in pg_dump pg_restore psql; do
+            version=$("$tool" --version)
+            echo "$version"
+            [[ "$version" =~ \(PostgreSQL\)\ 18\. ]]
+          done
 
       - name: Create encrypted backup and upload to Google Drive
         env:
