@@ -74,6 +74,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Test admin photo encoding
+        run: node --experimental-strip-types --test tests/admin-photo.test.mjs
+
       - name: Test Android update selection
         run: node --experimental-strip-types --test tests/android-updates.test.mjs
 
