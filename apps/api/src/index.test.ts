@@ -752,22 +752,39 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise + 1 }),
     });
     assert.equal(staleOrder.status, 409);
-    const checkoutResponses = await Promise.all([
-      app.request("/orders", {
-        method: "POST",
-        headers: checkoutHeaders,
-        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise }),
-      }),
-      app.request("/orders", {
-        method: "POST",
-        headers: checkoutHeaders,
-        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise }),
-      }),
-    ]);
-    const successfulCheckouts = checkoutResponses.filter((response) => response.status === 200);
-    assert.equal(successfulCheckouts.length, 1);
-    assert.ok(checkoutResponses.every((response) => [200, 400, 409].includes(response.status)));
-    const { order } = (await successfulCheckouts[0]!.json()) as {
+    const idempotencyKey = crypto.randomUUID();
+    const checkoutPayload = { addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise, idempotencyKey };
+    const checkout = (payload = checkoutPayload, headers = checkoutHeaders) => app.request("/orders", {
+      method: "POST", headers, body: JSON.stringify(payload),
+    });
+    const preconditionFailure = await checkout({ ...checkoutPayload, expectedTotalPaise: confirmed.grandTotalPaise + 1 });
+    assert.equal(preconditionFailure.status, 409);
+    const [created, concurrent] = await Promise.all([checkout(), checkout()]);
+    assert.equal(created.status, 200);
+    assert.equal(concurrent.status, 200);
+    const originalResult = await created.clone().json();
+    assert.deepEqual(await concurrent.json(), originalResult);
+    const retry = await checkout();
+    assert.equal(retry.status, 200);
+    assert.deepEqual(await retry.json(), originalResult);
+    const conflict = await checkout({ ...checkoutPayload, expectedTotalPaise: confirmed.grandTotalPaise + 1 });
+    assert.equal(conflict.status, 409);
+    const history = await app.request("/orders", { headers: checkoutHeaders });
+    assert.equal(history.status, 200);
+    assert.equal((await history.json() as { orders: unknown[] }).orders.length, 1);
+
+    const [differentCustomer] = await db.insert(users).values({ name: "Unrelated checkout customer" }).returning({ id: users.id });
+    const otherToken = crypto.randomUUID();
+    try {
+      await db.insert(sessions).values({ userId: differentCustomer!.id, tokenHash: hashValue(otherToken), expiresAt: new Date(Date.now() + 60000) });
+      const blocked = await checkout(checkoutPayload, { ...checkoutHeaders, Authorization: "Bearer " + otherToken });
+      assert.equal(blocked.status, 404);
+    } finally {
+      await db.delete(sessions).where(eq(sessions.userId, differentCustomer!.id));
+      await db.delete(carts).where(eq(carts.userId, differentCustomer!.id));
+      await db.delete(users).where(eq(users.id, differentCustomer!.id));
+    }
+    const { order } = (await created.json()) as {
       order: {
         id: string;
         paymentStatus: string;

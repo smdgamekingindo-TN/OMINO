@@ -25,6 +25,7 @@ try {
       "0017_web_push_subscriptions.sql",
       "0018_rider_accounts.sql",
       "0019_product_image_columns.sql",
+      "0026_checkout_requests.sql",
     );
   }
   for (const filename of files) {

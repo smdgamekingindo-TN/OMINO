@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - feature/email-password-auth
+      - audit/checkout-idempotency
   workflow_dispatch:
 
 permissions:

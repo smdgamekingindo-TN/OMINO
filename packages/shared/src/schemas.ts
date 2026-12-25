@@ -38,6 +38,8 @@ export const cartItemInputSchema = z.object({
 });
 
 export const placeOrderSchema = z.object({
+  // Optional for compatibility with already-deployed clients.
+  idempotencyKey: z.string().uuid().transform(value => value.toLowerCase()).optional(),
   expectedTotalPaise: z.number().int().nonnegative().optional(),
   addressId: z.string().uuid(),
   paymentMethod: z.enum(["wallet", "cod", "razorpay"]),

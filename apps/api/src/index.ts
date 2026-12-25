@@ -77,6 +77,7 @@ import {
   notificationReads,
   orderItems,
   orders,
+  checkoutRequests,
   otpChallenges,
   emailChallenges,
   passwordResetTokens,
@@ -335,22 +336,23 @@ function toAddress(row: typeof addresses.$inferSelect): Address {
 async function serializeOrder(
   orderId: string,
   existingOrder?: typeof orders.$inferSelect,
+  executor: Pick<typeof db, "select"> = db,
 ): Promise<Order | null> {
   const order =
     existingOrder ??
-    (await db.select().from(orders).where(eq(orders.id, orderId)).limit(1))[0];
+    (await executor.select().from(orders).where(eq(orders.id, orderId)).limit(1))[0];
   if (!order) return null;
   // These records are independent once the order is loaded. Fetch them
   // together so order serialization does not add avoidable database latency.
   const [addressRows, items, riderRows] = await Promise.all([
-    db
+    executor
       .select()
       .from(addresses)
       .where(eq(addresses.id, order.addressId))
       .limit(1),
-    db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
+    executor.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
     order.assignedRiderId
-      ? db
+      ? executor
           .select()
           .from(riders)
           .where(eq(riders.id, order.assignedRiderId))
@@ -1533,30 +1535,58 @@ app.post("/orders", async (c) => {
   if (body.paymentMethod !== "cod" || body.gatewayOrderId || body.gatewayPaymentId || body.gatewaySignature) {
     return c.json({ error: "Only Cash on Delivery is available right now." }, 400);
   }
-  const [address] = await db
-    .select()
-    .from(addresses)
-    .where(and(eq(addresses.id, body.addressId), eq(addresses.userId, user.id)))
-    .limit(1);
-  if (!address) return c.json({ error: "Address not found" }, 404);
-
-  const [area] = await db
-    .select()
-    .from(serviceAreas)
-    .where(eq(serviceAreas.pincode, address.pincode))
-    .limit(1);
-  if (!area) return c.json({ error: "Address pincode is not serviceable" }, 400);
-
-  const cart = await readCart(c.get("cartId"));
-  if (!cart.items.length) return c.json({ error: "Cart is empty" }, 400);
-
-  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass, cart.bill.pricing);
-  if (body.couponCode && !bill.couponCode) return c.json({error:"Coupon unavailable or minimum not met. Remove it and try again."},409);
-  if (body.expectedTotalPaise !== undefined && body.expectedTotalPaise !== bill.grandTotalPaise) {
-    return c.json({ error: "Your total changed. Review the updated bill before placing your order." }, 409);
-  }
   const cartId = c.get("cartId");
-  const orderId = await db.transaction(async (tx) => {
+  const key = body.idempotencyKey;
+  // Only accepted COD intent fields participate. Cart state changes after a
+  // successful checkout, so it must not be part of the request fingerprint.
+  const requestHash = hashValue(JSON.stringify([
+    body.addressId.toLowerCase(),
+    body.paymentMethod,
+    body.couponCode?.toUpperCase() || null,
+    body.tipPaise ?? 0,
+    body.expectedTotalPaise ?? null,
+  ]));
+  const checkout = await db.transaction(async (tx) => {
+    if (key) {
+      // Same owner and key must serialize even if their cart changed. Use a
+      // separate bigint advisory-lock namespace from the existing cart lock.
+      const scope = "checkout-request:" + user.id + ":" + key;
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${scope}, 0))`);
+      const [previous] = await tx.select().from(checkoutRequests)
+        .where(and(eq(checkoutRequests.userId, user.id), eq(checkoutRequests.key, key))).limit(1);
+      if (previous) {
+        if (previous.requestHash !== requestHash) {
+          throw Object.assign(new Error("This checkout key was already used for a different request."), { status: 409 });
+        }
+        return { kind: "replay" as const, order: previous.response };
+      }
+    }
+
+    const [address] = await tx
+      .select()
+      .from(addresses)
+      .where(and(eq(addresses.id, body.addressId), eq(addresses.userId, user.id)))
+      .limit(1);
+    if (!address) throw Object.assign(new Error("Address not found"), { status: 404 });
+
+    const [area] = await tx
+      .select()
+      .from(serviceAreas)
+      .where(eq(serviceAreas.pincode, address.pincode))
+      .limit(1);
+    if (!area) throw Object.assign(new Error("Address pincode is not serviceable"), { status: 400 });
+
+    const cart = await readCart(cartId, tx);
+    if (!cart.items.length) throw Object.assign(new Error("Cart is empty"), { status: 400 });
+
+    const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass, cart.bill.pricing, tx);
+    if (body.couponCode && !bill.couponCode) {
+      throw Object.assign(new Error("Coupon unavailable or minimum not met. Remove it and try again."), { status: 409 });
+    }
+    if (body.expectedTotalPaise !== undefined && body.expectedTotalPaise !== bill.grandTotalPaise) {
+      throw Object.assign(new Error("Your total changed. Review the updated bill before placing your order."), { status: 409 });
+    }
+
     // Serialize checkout submissions for one cart across API instances.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${cartId}))`);
     const lockedCart = await readCart(cartId, tx);
@@ -1637,14 +1667,23 @@ app.post("/orders", async (c) => {
     }
 
     await tx.delete(cartItems).where(eq(cartItems.cartId, cartId));
-    return order.id;
+    const response = await serializeOrder(order.id, order, tx);
+    if (!response) throw new Error("Checkout confirmation unavailable");
+    if (key) {
+      await tx.insert(checkoutRequests).values({
+        userId: user.id, orderId: order.id, key, requestHash, response,
+      });
+    }
+    return { kind: "created" as const, order: response, etaMinutes: area.etaMinutes };
   });
 
+  if (checkout.kind === "replay") return c.json({ order: checkout.order });
+  const orderId = checkout.order.id;
   await notifyAfterCommit(async () => {
     await pushNotificationSafely({
       userId: user.id,
       title: "Order confirmed",
-      body: `Order #${orderId.slice(0, 8)} is confirmed and arriving in ${area.etaMinutes} mins.`,
+      body: `Order #${orderId.slice(0, 8)} is confirmed and arriving in ${checkout.etaMinutes} mins.`,
       type: "order",
       orderId,
     });
@@ -1661,7 +1700,7 @@ app.post("/orders", async (c) => {
       .catch(() => console.warn("[fcm] admin order alert failed"));
   });
 
-  return c.json({ order: await serializeOrder(orderId) });
+  return c.json({ order: checkout.order });
 });
 
 app.get("/orders", async (c) => {
