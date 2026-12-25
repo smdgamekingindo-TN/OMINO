@@ -53,6 +53,12 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Build and test standalone gateway
+        working-directory: apps/load-balancer
+        run: |
+          npm run build
+          npm test
+
       - name: Validate backup scripts and encryption
         run: |
           node --check scripts/backup-db-to-drive.mjs
