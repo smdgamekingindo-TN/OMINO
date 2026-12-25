@@ -1574,9 +1574,9 @@ app.post("/orders", async (c) => {
   const checkout = await db.transaction(async (tx) => {
     if (key) {
       // Same owner and key must serialize even if their cart changed. Use a
-      // separate bigint advisory-lock namespace from the existing cart lock.
+      // two-integer advisory-lock namespace, distinct from the cart lock.
       const scope = "checkout-request:" + user.id + ":" + key;
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${scope}, 0))`);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(1420806, hashtext(${scope}))`);
       const [previous] = await tx.select().from(checkoutRequests)
         .where(and(eq(checkoutRequests.userId, user.id), eq(checkoutRequests.key, key))).limit(1);
       if (previous) {

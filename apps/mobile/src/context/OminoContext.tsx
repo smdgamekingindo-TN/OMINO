@@ -19,7 +19,7 @@ import type {
   Serviceability,
   User,
 } from "@omino/shared";
-import { ApiError } from "@omino/shared";
+import { ApiError, createCheckoutRetry } from "@omino/shared";
 import { api, mobileStorage, API_URL } from "@/lib/api";
 
 type OminoContextValue = {
@@ -80,6 +80,7 @@ const OminoContext = createContext<OminoContextValue | null>(null);
 export function OminoProvider({ children }: { children: React.ReactNode }) {
   const [home, setHome] = useState<HomePayload | null>(null);
   const [cart, setCart] = useState<Cart | null>(null);
+  const [checkoutRetry] = useState(() => createCheckoutRetry<Order>());
   const [user, setUser] = useState<User | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -372,6 +373,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, [loadAuthedData, syncCart]);
 
   const logout = useCallback(async () => {
+    checkoutRetry.clear();
     customerSessionVersion.current += 1;
     ordersRefreshVersion.current += 1;
     orderRefreshVersions.current.clear();
@@ -393,7 +395,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setAddresses([]);
     setOrders([]);
-  }, []);
+  }, [checkoutRetry]);
 
   const updateProfile = useCallback(async (name: string) => {
     const res = await api.updateProfile(name);
@@ -463,22 +465,29 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const placeOrder = useCallback(
     async (input: PlaceOrderInput) => {
-      const res = await api.placeOrder(input);
-      setOrders((prev) => [res.order, ...prev]);
-      setCart(null);
-      // The order is already committed by the API. Follow-up refreshes are
-      // best-effort and must never make a successful checkout look like a failure.
-      const [cartResult, homeResult, userResult] = await Promise.allSettled([
-        api.getCart(),
-        api.home(),
-        api.me(),
-      ]);
-      if (cartResult.status === "fulfilled") syncCart(cartResult.value.cart);
-      if (homeResult.status === "fulfilled") setHome(homeResult.value);
-      if (userResult.status === "fulfilled") setUser(userResult.value.user);
-      return res.order;
+      const token = mobileStorage.getToken();
+      if (!user || !token) throw new Error("Sign in before placing an order.");
+      if (!cart) throw new Error("Checkout is not ready. Check My Orders or reopen your cart.");
+      return checkoutRetry.submit(user.id, cart, input, async payload => {
+        const res = await api.placeOrder(payload);
+        if (mobileStorage.getToken() !== token) throw new Error("Session changed. Sign in and check My Orders.");
+        setOrders((prev) => [res.order, ...prev.filter(order => order.id !== res.order.id)]);
+        setCart(null);
+        // The order is already committed by the API. Follow-up refreshes are
+        // best-effort and must never make a successful checkout look like a failure.
+        const [cartResult, homeResult, userResult] = await Promise.allSettled([
+          api.getCart(),
+          api.home(),
+          api.me(),
+        ]);
+        if (mobileStorage.getToken() !== token) return res.order;
+        if (cartResult.status === "fulfilled") syncCart(cartResult.value.cart);
+        if (homeResult.status === "fulfilled") setHome(homeResult.value);
+        if (userResult.status === "fulfilled") setUser(userResult.value.user);
+        return res.order;
+      });
     },
-    [syncCart],
+    [cart, checkoutRetry, syncCart, user],
   );
 
   const cancelOrder = useCallback(async (id: string) => {

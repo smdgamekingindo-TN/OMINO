@@ -8,12 +8,14 @@ confirmation without creating another order or resending notifications.
 Changing the address, coupon, tip or expected total with the same key
 returns HTTP 409. Failed validation or checkout does not reserve a key.
 
-Integrate this in clients only after the API migration and endpoint are
-deployed: generate and persist one UUID per checkout attempt before
-submitting it; after an ambiguous timeout or disconnect, retry that same
-intent with the same UUID rather than submitting a new one. Discard the key
-after a confirmed outcome; rotate it for a genuinely new intent. Use the
-order details endpoint for current status instead of the original receipt.
+Deploy the API and its migration **before** enabling the client changes.
+The customer web and Expo providers retain one UUID in memory after a
+lost response. A manual retry of the same checkout uses the same UUID;
+there is no automatic resubmission. Different cart contents, address,
+coupon, tip, or quote generate a new key. Success and logout clear it.
+After a full reload or app restart, check My Orders before placing another
+order; the current clients do not persist this state across restarts.
+Use the order details endpoint for current status, not the original receipt.
 
 The replay record belongs to the same customer and cascades when its order
 is removed. It includes the original confirmation, including address details;
