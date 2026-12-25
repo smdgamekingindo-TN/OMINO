@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { BACKUP_VERIFIED_PROPERTY, BACKUP_VERIFIED_VALUE, getDriveToken } from "./verify-drive-backup.mjs";
 
 const run = promisify(execFile);
 const required = (name) => {
@@ -22,24 +23,6 @@ function encryptionKey() {
     throw new Error("OMINO_BACKUP_ENCRYPTION_KEY must be a base64-encoded 32-byte key");
   }
   return key;
-}
-
-async function getDriveToken() {
-  const response = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: required("GOOGLE_DRIVE_CLIENT_ID"),
-      client_secret: required("GOOGLE_DRIVE_CLIENT_SECRET"),
-      refresh_token: required("GOOGLE_DRIVE_REFRESH_TOKEN"),
-      grant_type: "refresh_token",
-    }),
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || !payload.access_token) {
-    throw new Error(payload.error_description ?? "Google Drive token refresh failed");
-  }
-  return payload.access_token;
 }
 
 async function md5File(path) {
@@ -73,6 +56,21 @@ async function verifyDriveUpload({ fileId, fileName, fileSize, expectedMd5, fold
     throw new Error("Google Drive backup verification failed: stored file metadata or MD5 checksum did not match");
   }
   console.log(`Google Drive verified encrypted backup: ${metadata.name} (${metadata.size} bytes, MD5 ${metadata.md5Checksum})`);
+}
+
+async function markBackupVerified(fileId, token) {
+  const url = new URL(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`);
+  url.searchParams.set("fields", "id,appProperties");
+  url.searchParams.set("supportsAllDrives", "true");
+  const result = await fetch(url, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ appProperties: { [BACKUP_VERIFIED_PROPERTY]: BACKUP_VERIFIED_VALUE } }),
+  });
+  const marked = await result.json().catch(() => ({}));
+  if (!result.ok || marked.id !== fileId || marked.appProperties?.[BACKUP_VERIFIED_PROPERTY] !== BACKUP_VERIFIED_VALUE) {
+    throw new Error("Verified backup metadata could not be marked in Google Drive");
+  }
 }
 
 async function main() {
@@ -141,6 +139,7 @@ async function main() {
       folderId,
       token,
     });
+    await markBackupVerified(result.id, token);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }

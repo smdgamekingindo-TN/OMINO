@@ -65,6 +65,7 @@ jobs:
       - name: Validate backup scripts and encryption
         run: |
           node --check scripts/backup-db-to-drive.mjs
+          node --check scripts/check-drive-backup-due.mjs
           node --check scripts/decrypt-db-backup.mjs
           node --check scripts/backup-restore-drill.mjs
           node --check scripts/backup-retention-audit.mjs

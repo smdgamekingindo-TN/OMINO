@@ -2,8 +2,13 @@ name: OMINO Encrypted Database Backup
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: Create a fresh encrypted file even if the latest is under 72 hours old
+        type: boolean
+        default: false
   schedule:
-    - cron: "30 20 * * *"
+    - cron: "30 2,8,14,20 * * *"
 
 permissions:
   contents: read
@@ -13,7 +18,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    name: Check the rolling 72-hour backup interval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      due: ${{ steps.eligibility.outputs.due }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check newest verified Drive file
+        id: eligibility
+        env:
+          OMINO_FORCE_BACKUP: ${{ inputs.force }}
+          GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
+          GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET }}
+          GOOGLE_DRIVE_REFRESH_TOKEN: ${{ secrets.GOOGLE_DRIVE_REFRESH_TOKEN }}
+          GOOGLE_DRIVE_BACKUP_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_BACKUP_FOLDER_ID }}
+        run: node scripts/check-drive-backup-due.mjs
+
   backup:
+    needs: check
+    if: needs.check.outputs.due == 'true'
     name: Dump, encrypt and upload PostgreSQL backup
     runs-on: ubuntu-24.04
     container: postgres:18-bookworm

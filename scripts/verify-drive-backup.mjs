@@ -10,7 +10,10 @@ import { spawnSync } from "node:child_process";
 
 const BACKUP_PREFIX = "omino-db-";
 const BACKUP_SUFFIX = ".dump.omino.enc";
-const DEFAULT_MAX_AGE_HOURS = 36;
+export const BACKUP_INTERVAL_HOURS = 72;
+export const BACKUP_MAX_AGE_HOURS = 84;
+export const BACKUP_VERIFIED_PROPERTY = "ominoBackupVerified";
+export const BACKUP_VERIFIED_VALUE = "v1";
 
 export function isEncryptedBackup(file, folderId) {
   return typeof file?.id === "string" &&
@@ -31,9 +34,23 @@ export function selectLatestBackup(files, folderId) {
     .sort((a, b) => Date.parse(b.createdTime) - Date.parse(a.createdTime))[0] ?? null;
 }
 
+export function selectLatestVerifiedBackup(files, folderId, now = new Date()) {
+  return selectLatestBackup(files.filter(file =>
+    file?.appProperties?.[BACKUP_VERIFIED_PROPERTY] === BACKUP_VERIFIED_VALUE &&
+    /^[0-9a-f]{32}$/i.test(file?.md5Checksum ?? "") &&
+    Number.isSafeInteger(Number(file?.size)) &&
+    Date.parse(file?.createdTime) <= now.getTime()
+  ), folderId);
+}
+
+export function isBackupDue(files, folderId, now = new Date()) {
+  const latest = selectLatestVerifiedBackup(files, folderId, now);
+  return !latest || now.getTime() - Date.parse(latest.createdTime) >= BACKUP_INTERVAL_HOURS * 3600000;
+}
+
 export function assertBackupFresh(file, {
   now = new Date(),
-  maxAgeHours = DEFAULT_MAX_AGE_HOURS,
+  maxAgeHours = BACKUP_MAX_AGE_HOURS,
 } = {}) {
   if (!Number.isFinite(maxAgeHours) || maxAgeHours <= 0) {
     throw new Error("maxAgeHours must be a positive number");
@@ -53,7 +70,7 @@ async function required(name) {
   return value;
 }
 
-async function getDriveToken() {
+export async function getDriveToken() {
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -71,7 +88,7 @@ async function getDriveToken() {
   return payload.access_token;
 }
 
-async function listBackups(folderId, token) {
+export async function listBackups(folderId, token) {
   const files = [];
   let pageToken;
   do {
@@ -79,14 +96,15 @@ async function listBackups(folderId, token) {
     url.searchParams.set("q", `'${folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' in parents and trashed = false`);
     url.searchParams.set("pageSize", "1000");
     url.searchParams.set("orderBy", "createdTime desc");
-    url.searchParams.set("fields", "nextPageToken,files(id,name,size,md5Checksum,createdTime,parents,trashed)");
+    url.searchParams.set("fields", "nextPageToken,incompleteSearch,files(id,name,size,md5Checksum,createdTime,parents,trashed,appProperties)");
     url.searchParams.set("supportsAllDrives", "true");
     url.searchParams.set("includeItemsFromAllDrives", "true");
     if (pageToken) url.searchParams.set("pageToken", pageToken);
     const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error?.message ?? "Google Drive backup listing failed");
-    files.push(...(payload.files ?? []));
+    if (payload.incompleteSearch || !Array.isArray(payload.files)) throw new Error("Google Drive returned an incomplete backup listing");
+    files.push(...payload.files);
     pageToken = payload.nextPageToken;
   } while (pageToken);
   return files;
@@ -184,10 +202,10 @@ async function restoreIntoTemporaryDatabase(dumpPath) {
 
 async function main() {
   const folderId = await required("GOOGLE_DRIVE_BACKUP_FOLDER_ID");
-  const maxAgeHours = Number(process.env.OMINO_BACKUP_MAX_AGE_HOURS ?? DEFAULT_MAX_AGE_HOURS);
+  const maxAgeHours = Number(process.env.OMINO_BACKUP_MAX_AGE_HOURS ?? BACKUP_MAX_AGE_HOURS);
   const token = await getDriveToken();
   const files = await listBackups(folderId, token);
-  const latest = selectLatestBackup(files, folderId);
+  const latest = selectLatestVerifiedBackup(files, folderId);
   const ageMs = assertBackupFresh(latest, { maxAgeHours });
   const directory = await mkdtemp(join(tmpdir(), "omino-backup-verify-"));
   const encryptedPath = join(directory, "latest.dump.omino.enc");

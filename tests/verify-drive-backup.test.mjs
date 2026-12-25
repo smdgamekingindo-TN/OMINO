@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertBackupFresh, isEncryptedBackup, selectLatestBackup } from "../scripts/verify-drive-backup.mjs";
+import { assertBackupFresh, isEncryptedBackup, selectLatestBackup, isBackupDue, selectLatestVerifiedBackup } from "../scripts/verify-drive-backup.mjs";
 
 const now = new Date("2026-12-16T12:00:00.000Z");
 function file(id, ageHours, overrides = {}) {
@@ -43,4 +43,32 @@ test("accepts a fresh backup and rejects future timestamps or invalid thresholds
   assert.equal(assertBackupFresh(file("fresh", 3), { now, maxAgeHours: 36 }), 3 * 3600000);
   assert.throws(() => assertBackupFresh(file("future", -1), { now }), /future/);
   assert.throws(() => assertBackupFresh(file("fresh", 1), { now, maxAgeHours: 0 }), /positive number/);
+});
+
+const verified = { appProperties: { ominoBackupVerified: "v1" } };
+
+test("three-day gate is inclusive at the exact 72-hour boundary", () => {
+  const at = file("boundary", 72, verified);
+  assert.equal(isBackupDue([at], "folder-1", new Date(now.getTime() - 1)), false);
+  assert.equal(isBackupDue([at], "folder-1", now), true);
+  assert.equal(isBackupDue([at], "folder-1", new Date(now.getTime() + 1)), true);
+});
+
+test("incomplete or legacy files do not suppress retries; newest eligible file wins", () => {
+  const dayOld = file("valid", 24, verified);
+  const unmarked = file("upload-interrupted", 0);
+  const future = file("future", -1, verified);
+  const wrongFolder = file("other", 0, { ...verified, parents: ["other"] });
+  const malformed = file("bad", 0, { ...verified, md5Checksum: "invalid" });
+  const old = file("old", 100, verified);
+  const candidates = [unmarked, future, wrongFolder, malformed, old];
+  assert.equal(isBackupDue(candidates, "folder-1", now), true);
+  assert.equal(isBackupDue([], "folder-1", now), true);
+  assert.equal(selectLatestVerifiedBackup([...candidates, dayOld], "folder-1", now).id, "valid");
+  assert.equal(isBackupDue([...candidates, dayOld], "folder-1", now), false);
+});
+
+test("freshness budget is 72 hours plus six hours polling and six hours grace", () => {
+  assert.equal(assertBackupFresh(file("grace", 84), { now }), 84 * 3600000);
+  assert.throws(() => assertBackupFresh(file("stale", 84.001), { now }), /stale/);
 });
