@@ -14,6 +14,7 @@ on:
       - audit/restore-neon-portability
       - readiness/restore-cli
       - readiness/expo-account-relink
+      - readiness/overnight-observability
   workflow_dispatch:
 
 permissions:
@@ -81,7 +82,7 @@ jobs:
           node scripts/backup-restore-drill.mjs
 
       - name: Test API latency reporting
-        run: node --test tests/http-latency.test.mjs
+        run: node --test tests/http-latency.test.mjs tests/ops-readiness.test.mjs
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

@@ -1,0 +1,42 @@
+name: OMINO read-only API latency monitor
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omino-p95-monitor
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && vars.OMINO_P95_MONITOR_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check OMINO endpoints and write aggregate report
+        shell: bash
+        env:
+          OMINO_P95_API_ORIGIN: ${{ vars.OMINO_P95_API_ORIGIN }}
+          OMINO_P95_MAX_MS: ${{ vars.OMINO_P95_MAX_MS || '1500' }}
+        run: |
+          code=0
+          node scripts/probe-api-latency.mjs > "$RUNNER_TEMP/omino-p95.json" || code=$?
+          {
+            echo '### OMINO synthetic p95'
+            echo
+            echo '```json'
+            cat "$RUNNER_TEMP/omino-p95.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
