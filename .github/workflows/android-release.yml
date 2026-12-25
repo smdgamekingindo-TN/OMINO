@@ -215,8 +215,17 @@ jobs:
             -keypass "$ANDROID_KEY_PASSWORD" \
             "$AAB_UNSIGNED" "$ANDROID_KEY_ALIAS"
 
-          "$BUILD_TOOLS/apksigner" verify --verbose app-release-signed.apk
-          jarsigner -verify "$AAB_UNSIGNED" | grep -qi "jar verified"
+          # Check signature integrity and confirm the leaf signer matches the configured key.
+          # Store passwords stay in the environment, not in the keytool argument list.
+          EXPECTED_CERT="$(keytool -J-Duser.language=en -list -v -keystore "$OMINO_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | awk '/SHA256:/ && !found {print $2; found=1}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
+          APK_VERIFICATION="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs app-release-signed.apk)"
+          APK_CERT="$(printf '%s\n' "$APK_VERIFICATION" | sed -n 's/.*Signer #1 certificate SHA-256 digest: *//p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [[ "$APK_CERT" == "$EXPECTED_CERT" ]] || { echo "::error::APK signing certificate does not match the configured release key."; exit 1; }
+          AAB_VERIFICATION="$(jarsigner -J-Duser.language=en -verify "$AAB_UNSIGNED")"
+          grep -Fqi "jar verified." <<< "$AAB_VERIFICATION"
+          AAB_CERT="$(keytool -J-Duser.language=en -printcert -jarfile "$AAB_UNSIGNED" | awk '/SHA256:/ && !found {print $2; found=1}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [[ "$AAB_CERT" == "$EXPECTED_CERT" ]] || { echo "::error::AAB signing certificate does not match the configured release key."; exit 1; }
 
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp app-release-signed.apk "$GITHUB_WORKSPACE/dist/OMINO-${{ matrix.variant }}-$VERSION_NAME.apk"
