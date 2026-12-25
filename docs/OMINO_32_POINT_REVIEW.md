@@ -6,6 +6,9 @@ Review branch only. Nothing in this review activates a production cache, runs a 
 
 ## Evidence
 
+- Integrated code at [c2f4ff1](https://github.com/smdgamekingindo-TN/OMINO/commit/c2f4ff137ca2381a0ffdbd304ecbadcf03166c04) passed [full CI](https://github.com/smdgamekingindo-TN/OMINO/actions/runs/51834862765) and [two-process checkout and queue CI](https://github.com/smdgamekingindo-TN/OMINO/actions/runs/51834862710). This report is the only follow-up edit after that tested code. Non-DB local unit run: 45 passed, one database-only case skipped locally and covered in CI.
+- Chromium against the live Shop UI with all product/API requests intercepted by synthetic fixtures: 390 px, one request for a typing burst, separate empty and unavailable states, loading skeleton observed, 38 lazy-image attributes and only two fixture images requested before horizontal scrolling. Reduced-motion animation duration was 0.00001 seconds. Nothing was posted to production.
+
 - [Main baseline CI](https://github.com/smdgamekingindo-TN/OMINO/actions/runs/51832498864): disposable PostgreSQL, API integration, gateway, backup/restore and Android JS bundling. No signed APK.
 - [Performance candidate CI](https://github.com/smdgamekingindo-TN/OMINO/actions/runs/51834023589), [UX candidate CI](https://github.com/smdgamekingindo-TN/OMINO/actions/runs/51834162801), [observability candidate CI](https://github.com/smdgamekingindo-TN/OMINO/actions/runs/51834236927), [worker and two-API-process CI](https://github.com/smdgamekingindo-TN/OMINO/actions/runs/51834363945).
 - Public read-only checks: HTTP 200 and Brotli for company, shop, rider and merchant pages and both API health routes; health responses carry request IDs. This establishes neither the number of configured Deplexo origins nor signed-in order behavior.
@@ -13,18 +16,18 @@ Review branch only. Nothing in this review activates a production cache, runs a 
 | # | Checklist item | Evidence and remaining limit |
 |---|---|---|
 | 1 | Redis caching | **Partial.** Optional public-category cache with a 15-second TTL, invalidation and DB fallback passed synthetic tests. No Redis configured or provisioned; no customer, cart or auth data cached. |
-| 2 | Debounce search | **Reviewed.** Storefront uses a 220 ms debounce with timer cleanup and stale-result suppression. Still exercise rapid typing and delayed results in a full storefront browser test. |
-| 3 | Lazy-load images | **Reviewed.** Product cards defer images by default and preserve eager lead images. Confirm below-fold requests on a long real catalog. |
+| 2 | Debounce search | **Verified in a browser fixture.** The 220 ms debounce produced one request for a three-edit typing burst. Code suppresses stale results; overlapping slow queries were not explicitly replayed. |
+| 3 | Lazy-load images | **Verified in a browser fixture.** A 40-product shelf rendered 2 eager and 38 lazy images; only 2 requested in the initial view. |
 | 4 | WebP photos | **Partial.** Web admin PNG/JPEG conversion and an Android WebP-preferred path with bounded PNG fallback have tests. Verify native codec on a phone; existing photos were not converted or uploaded. |
 | 5 | API pagination | **Partial.** Bounded admin, customer, rider and now merchant order pages. Merchant paging integration passed; other large collections were not universally converted. |
 | 6 | N+1 queries | **Partial.** Merchant order enrichment now uses at most four DB calls for a non-empty page rather than one plus three per order. Customer/rider/catalog paths already batch related records. No claim for every route. |
 | 7 | Brotli | **Verified on public sample.** Four sites and both health routes returned Brotli for requests advertising support. Not a measurement of every response type. |
-| 8 | Skeleton loaders | **Reviewed.** Search and storefront skeletons reserve catalog geometry. Still exercise with a slow real catalog in a browser. |
+| 8 | Skeleton loaders | **Verified in a browser fixture.** Loading skeleton appeared with a delayed catalog; separate UI checks cover placeholder reservation. |
 | 9 | Optimistic UI | **Verified for catalog quantities.** Immediate preview, rapid actions and rejection rollback tested. Payable totals, checkout and orders are not optimistic. |
 | 10 | Layout shifts | **Partial.** Product image and skeleton geometry reserved. Company hero geometry fixed; Chromium measured CLS 0 with the SVG delayed 600 ms at 360, 390, 768 and 1440 pixels; still measure Shop and native Android on real devices. |
 | 11 | Responsive layouts | **Partial.** Chromium verified no horizontal overflow on the company page at 360, 390, 768 and 1440 pixels; storefront breakpoints reviewed. Rider/Merchant and physical Android layouts not visually verified across viewport sizes. |
-| 12 | Empty states | **Reviewed.** Empty search/orders and request failures use separate states. Full signed-in empty-order browser test remains. |
-| 13 | Page transitions | **Reviewed.** Web transitions and reduced-motion handling exist. No exhaustive navigation or native transition audit. |
+| 12 | Empty states | **Verified for search in a browser fixture.** Empty results and a simulated 503 produced distinct messages and a retry action. Signed-in empty orders remain untested in a browser. |
+| 13 | Page transitions | **Verified in part.** Chromium measured the reduced-motion duration on the Shop page. No exhaustive navigation or native transition audit. |
 | 14 | Argon2id passwords | **Partial.** Argon2id writes are opt-in after all origins can read both Argon2id and legacy scrypt. The compatibility default leaves existing credentials untouched. See the rollout guide. |
 | 15 | API keys on server | **Reviewed.** Provider secrets stay server-side. Public Maps browser key is intentional; API/domain restrictions still need account-side verification. |
 | 16 | RBAC | **Partial.** Scoped admin permissions and filtered dashboard are implemented alongside legacy full admin access. Candidate checks use synthetic roles; no real staff assignment or native UI capability audit. |
