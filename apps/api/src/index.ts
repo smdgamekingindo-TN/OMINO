@@ -2251,9 +2251,18 @@ app.post("/admin/products", async (c) => {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 
-  const imageDriveFileId = body.imageDataUrl && driveImagesConfigured()
-    ? await uploadDriveImage(body.imageDataUrl, `${slug}.jpg`)
-    : null;
+  // A temporary Google Drive OAuth/upload failure must not block catalog creation.
+  // Keep the validated image in the database until Drive storage is repaired.
+  let imageDriveFileId: string | null = null;
+  if (body.imageDataUrl && driveImagesConfigured()) {
+    try {
+      imageDriveFileId = await uploadDriveImage(body.imageDataUrl, `${slug}.jpg`);
+    } catch (error) {
+      console.error("[api] Product image storage unavailable; using database fallback", {
+        reason: error instanceof Error ? error.message : "Unknown Drive error",
+      });
+    }
+  }
   const created = await db.transaction(async (tx) => {
     const [product] = await tx
       .insert(products)
@@ -2612,7 +2621,7 @@ async function requireMerchant(c: { req: { header: (name: string) => string | un
 const partnerResetEmailSchema = z.object({ email: z.string().trim().toLowerCase().email() });
 const partnerResetCodeSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
-  code: z.string().regex(/^\\d{6}$/),
+  code: z.string().regex(/^\d{6}$/),
   password: z.string().min(8).max(128),
 });
 for (const role of ["merchant", "rider"] as const) {
