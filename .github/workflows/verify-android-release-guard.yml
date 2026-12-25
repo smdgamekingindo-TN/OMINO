@@ -1,0 +1,50 @@
+name: Validate OMINO Android release guard
+on:
+  push:
+    branches: [audit/verify-android-release-guard]
+    paths: [.github/workflows/verify-android-release-guard.yml]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify dispatch guards and encrypted preview output
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import os,pathlib,subprocess,yaml,itertools,tempfile
+          w=yaml.load(pathlib.Path(".github/workflows/expo-android.yml").read_text(),Loader=yaml.BaseLoader)
+          assert set(w["on"])=={"workflow_dispatch"}
+          i=w["on"]["workflow_dispatch"]["inputs"]
+          assert i["build_apks"]["default"]==i["publish_release"]["default"]=="false"
+          j=w["jobs"]; assert j["release"]["if"]=="inputs.build_apks && inputs.publish_release && github.ref == 'refs/heads/main'"
+          assert (j["release"]["needs"],j["build"]["needs"])==("build","validate")
+          check=j["validate"]["steps"][0]["run"]
+          for b,p,m,s in itertools.product([False,True],repeat=4):
+           e=os.environ|dict(BUILD_APKS=str(b).lower(),PUBLISH_RELEASE=str(p).lower(),GITHUB_REF="refs/heads/"+("main" if m else "test"),PREVIEW_PASSWORD="fixture" if s else "")
+           ok=subprocess.run(["bash","-c",check],env=e,capture_output=True).returncode==0
+           assert ok==((not p or b) and (not b or (m and (p or s))))
+          steps={s["name"]:s for s in j["build"]["steps"]}
+          assert steps["Upload public APK for the release job"]["if"]=="matrix.variant != 'admin' && inputs.publish_release"
+          assert steps["Encrypt preview APK before upload"]["if"]==steps["Upload encrypted preview APK"]["if"]=="matrix.variant != 'admin' && !inputs.publish_release"
+          assert steps["Upload encrypted preview APK"]["with"]["path"]=="*.apk.gpg"
+          for job in j.values():
+           for step in job.get("steps",[]):
+            if "run" in step: subprocess.run(["bash","-n"],input=step["run"],text=True,check=True)
+          print("YAML and Bash syntax passed; all 16 dispatch option cases passed.")
+          with tempfile.TemporaryDirectory() as root:
+           name="OMINO Rider.apk"
+           payload=b"synthetic test content"
+           pathlib.Path(root,name).write_bytes(payload)
+           home=pathlib.Path(root,"gpg"); home.mkdir(mode=0o700)
+           env=os.environ|dict(GNUPGHOME=str(home),PREVIEW_PASSWORD="fixture-secret",APK_NAME=name)
+           subprocess.run(["bash","-c",steps["Encrypt preview APK before upload"]["run"]],env=env,cwd=root,check=True)
+           args=["gpg","--batch","--pinentry-mode","loopback","--passphrase-fd","0","--decrypt",name+".gpg"]
+           restored=subprocess.run(args,input=b"fixture-secret\n",env=env,cwd=root,check=True,capture_output=True).stdout
+           assert restored==payload
+           print("Synthetic preview encrypted and decrypted on the GitHub runner.")
+          PY
