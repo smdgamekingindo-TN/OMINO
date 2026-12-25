@@ -1,5 +1,11 @@
 # Checkout retries
 
+**Rollout hold:** This integration keeps the currently deployed customer web and
+Expo checkout behavior until every gateway API backend has the migration and
+a keyed checkout replay has been verified. To enable the clients after that,
+restore the two customer provider files from the reviewed integrated candidate
+(commit `5ad6f1e`, the changes were originally introduced in `4adb71f`).
+
 `POST /orders` accepts an optional UUID in the JSON field
 `idempotencyKey`. Older clients can still omit it. The server saves the
 successful response inside the same transaction as the order and cart

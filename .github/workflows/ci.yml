@@ -10,6 +10,7 @@ on:
       - feature/email-password-auth
       - readiness/phase-1
       - readiness/production-candidate
+      - readiness/backend-first-main
   workflow_dispatch:
 
 permissions:
