@@ -1,6 +1,11 @@
 name: OMINO Encrypted Database Backup
 
 on:
+  push:
+    branches:
+      - readiness/verify-live-backup
+    paths:
+      - .github/workflows/database-backup.yml
   workflow_dispatch:
     inputs:
       force:
