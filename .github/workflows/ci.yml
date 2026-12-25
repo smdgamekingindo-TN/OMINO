@@ -12,6 +12,7 @@ on:
       - readiness/production-candidate
       - readiness/backend-first-main
       - audit/restore-neon-portability
+      - readiness/restore-cli
   workflow_dispatch:
 
 permissions:
@@ -73,7 +74,7 @@ jobs:
           node --check scripts/backup-restore-drill.mjs
           node --check scripts/backup-retention-audit.mjs
           node --check scripts/verify-drive-backup.mjs
-          node --test tests/backup-decryption.test.mjs tests/backup-retention.test.mjs tests/verify-drive-backup.test.mjs tests/backup-multipart.test.mjs
+          node --test tests/backup-decryption.test.mjs tests/backup-retention.test.mjs tests/verify-drive-backup.test.mjs tests/backup-multipart.test.mjs tests/restore-omino-backup.test.mjs
           node scripts/backup-restore-drill.mjs
 
       - name: Test API latency reporting
