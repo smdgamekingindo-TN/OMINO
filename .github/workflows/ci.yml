@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - feature/email-password-auth
+      - readiness/catalog-and-provider-timeouts
   workflow_dispatch:
 
 permissions:
