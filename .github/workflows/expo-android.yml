@@ -4,7 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       build_apks:
-        description: "Build Android APKs and publish the three public apps"
+        description: "Build Android APKs (does not publish by default)"
+        required: true
+        type: boolean
+        default: false
+      publish_release:
+        description: "Publish the customer, rider, and merchant APKs and update the in-app release channel"
         required: true
         type: boolean
         default: false
@@ -24,6 +29,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Check build and release options
+        env:
+          BUILD_APKS: ${{ inputs.build_apks }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          PREVIEW_PASSWORD: ${{ secrets.ANDROID_PREVIEW_APK_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ "$PUBLISH_RELEASE" = true ] && [ "$BUILD_APKS" != true ]; then
+            echo "::error::Public release requires build_apks and publish_release."
+            exit 1
+          fi
+          if [ "$BUILD_APKS" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Signed builds and releases are limited to main."
+            exit 1
+          fi
+          if [ "$BUILD_APKS" = true ] && [ "$PUBLISH_RELEASE" != true ] && [ -z "$PREVIEW_PASSWORD" ]; then
+            echo "::error::Set ANDROID_PREVIEW_APK_PASSWORD to encrypt build-only GitHub artifacts."
+            exit 1
+          fi
+
       - name: Check private Admin build configuration
         id: admin
         env:
@@ -182,8 +207,29 @@ jobs:
           fi
           printf '%s' "$ADMIN_APK_PASSWORD" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "OMINO Admin.apk.gpg" "OMINO Admin.apk"
 
+      # This repository is public. Do not upload raw APKs from build-only runs.
+      # Expo distribution link access is controlled separately in the Expo dashboard.
+      - name: Encrypt preview APK before upload
+        if: matrix.variant != 'admin' && !inputs.publish_release
+        env:
+          PREVIEW_PASSWORD: ${{ secrets.ANDROID_PREVIEW_APK_PASSWORD }}
+          APK_NAME: ${{ matrix.variant == 'client' && 'OMINO.apk' || matrix.variant == 'rider' && 'OMINO Rider.apk' || 'OMINO Merchant.apk' }}
+        run: |
+          set -euo pipefail
+          test -n "$PREVIEW_PASSWORD"
+          printf '%s' "$PREVIEW_PASSWORD" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$APK_NAME.gpg" "$APK_NAME"
+
+      - name: Upload encrypted preview APK
+        if: matrix.variant != 'admin' && !inputs.publish_release
+        uses: actions/upload-artifact@v4
+        with:
+          name: omino-${{ matrix.variant }}-preview-encrypted
+          path: "*.apk.gpg"
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload public APK for the release job
-        if: matrix.variant != 'admin'
+        if: matrix.variant != 'admin' && inputs.publish_release
         uses: actions/upload-artifact@v4
         with:
           name: omino-${{ matrix.variant == 'client' && 'customer' || matrix.variant }}-apk
@@ -201,6 +247,7 @@ jobs:
           retention-days: 1
 
   release:
+    if: inputs.build_apks && inputs.publish_release && github.ref == 'refs/heads/main'
     name: Publish public Android apps
     needs: build
     runs-on: ubuntu-latest
@@ -248,3 +295,4 @@ jobs:
             --notes "Choose the APK for your role and open it on Android to install the update." \
             "${files[@]}" omino-updates.json SHA256SUMS
           gh release edit "$tag" --draft=false --latest
+
