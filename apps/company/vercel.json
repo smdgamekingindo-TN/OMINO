@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/coverage/:pin([0-9]{6})",
-      "destination": "https://omino-api-prod.onrender.com/serviceability?pincode=:pin"
+      "destination": "https://omino-balancer.de.deplexo.com/serviceability?pincode=:pin"
     }
   ],
   "headers": [

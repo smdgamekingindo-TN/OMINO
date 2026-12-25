@@ -8,7 +8,7 @@ async function proxyRequest(
   request: NextRequest,
   context: RouteContext,
 ): Promise<Response> {
-  const backendUrl = process.env.BACKEND_URL || "https://omino-api-prod.onrender.com";
+  const backendUrl = process.env.BACKEND_URL || "https://omino-balancer.de.deplexo.com";
   const { path } = await context.params;
   if (process.env.NODE_ENV === "production" && !/^https:\/\//i.test(backendUrl)) {
     return Response.json({ error: "Secure backend required" }, { status: 503 });
