@@ -1353,6 +1353,7 @@ type PricingHistory = PricingValues & { id: string; changedBy: string; createdAt
 function PricingPanel({ token }: { token: string }) {
   const [draft, setDraft] = useState<Partial<Record<PricingKey, string>>>({});
   const [history, setHistory] = useState<PricingHistory[]>([]);
+  const [active, setActive] = useState<{ id: string | null; version: number }>({ id: null, version: 0 });
   const [loading, setLoading] = useState(false);
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState("");
@@ -1365,7 +1366,7 @@ function PricingPanel({ token }: { token: string }) {
       if (!response.ok) throw new Error(data.error ?? "Unable to load pricing");
       const values: Partial<Record<PricingKey, string>> = {};
       for (const [key] of pricingFields) values[key] = (data.configuration[key] / 100).toFixed(2);
-      setDraft(values); setHistory(data.history ?? []); setReady(true);
+      setDraft(values); setHistory(data.history ?? []); setActive({ id: data.active?.id ?? null, version: data.active?.version ?? 0 }); setReady(true);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load pricing"); }
     finally { setLoading(false); }
   }, [token]);
@@ -1391,10 +1392,26 @@ function PricingPanel({ token }: { token: string }) {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to save pricing"); }
     finally { setLoading(false); }
   }
+  async function activate(configurationId: string | null) {
+    if (loading) return;
+    setLoading(true); setError(""); setMessage("");
+    try {
+      const response = await fetch(API_URL + "/admin/pricing/activate", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ configurationId, version: active.version }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Unable to activate pricing");
+      setActive({ id: data.active?.id ?? null, version: data.active?.version ?? active.version + 1 });
+      setMessage(configurationId ? "Charges activated for customer checkout." : "Custom charges disabled; default checkout pricing restored.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to activate pricing"); }
+    finally { setLoading(false); }
+  }
   return <View style={{ gap: 12 }}>
     <View style={styles.productCard}>
       <Text style={styles.heading}>Pricing & charges</Text>
-      <Text style={styles.sectionHint}>Draft configuration only. Checkout integration is not enabled yet. All amounts are in INR.</Text>
+      <Text style={styles.sectionHint}>Set delivery, handling and small-cart fees. Save a draft, then activate it explicitly to apply charges at checkout. All amounts are in INR.</Text>
       {pricingFields.map(([key, label]) => <View key={key}>
         <Text style={styles.fieldLabel}>{label} (₹)</Text>
         <TextInput accessibilityLabel={label} editable={ready && !loading} keyboardType="decimal-pad" value={draft[key] ?? ""} onChangeText={value => setDraft(current => ({ ...current, [key]: value }))} style={styles.input} />
@@ -1405,11 +1422,14 @@ function PricingPanel({ token }: { token: string }) {
       <Pressable disabled={loading} style={styles.secondary} onPress={() => void load()}><Text style={styles.secondaryText}>Reload saved settings</Text></Pressable>
     </View>
     <Text style={styles.heading}>Pricing history</Text>
+    <Text style={styles.sectionHint}>{active.id ? "Custom checkout pricing active" : "Default checkout pricing active"}. Activate a saved version below to change customer charges.</Text>
+    {active.id && <Pressable disabled={loading} style={styles.secondary} onPress={() => Alert.alert("Restore default charges?", "This will change customer checkout fees.", [{ text: "Cancel", style: "cancel" }, { text: "Restore defaults", onPress: () => void activate(null) }])}><Text style={styles.secondaryText}>Restore default charges</Text></Pressable>}
     {!history.length && <Text style={styles.muted}>No saved changes yet.</Text>}
     {history.map(row => <View key={row.id} style={styles.productCard}>
       <Text style={styles.orderTitle}>{new Date(row.createdAt).toLocaleString()}</Text>
       <Text style={styles.muted}>{row.changedBy}</Text>
       {pricingFields.map(([key, label]) => <View key={key} style={styles.toolbar}><Text style={styles.muted}>{label}</Text><Text style={styles.amount}>₹{(row[key] / 100).toFixed(2)}</Text></View>)}
+      <Pressable disabled={loading || active.id === row.id} style={[styles.primary, { opacity: loading || active.id === row.id ? 0.5 : 1 }]} onPress={() => Alert.alert("Activate these charges?", "This will change fees for new customer checkouts.", [{ text: "Cancel", style: "cancel" }, { text: "Activate", onPress: () => void activate(row.id) }])}><Text style={styles.primaryText}>{active.id === row.id ? "Active charges" : "Activate for checkout"}</Text></Pressable>
     </View>)}
   </View>;
 }
