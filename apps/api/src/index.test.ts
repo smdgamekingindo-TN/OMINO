@@ -1,3 +1,4 @@
+import "./lib/catalog-cache.test";
 import { shopRevisions } from "./db/schema";
 import { defaultShop,localEnd,parseEnd,countdown,shopShelves } from "@omino/shared";
 import assert from "node:assert/strict";
@@ -1693,6 +1694,22 @@ describe("OMINO API endpoints", () => {
     assert.equal(merchantPendingOrder.status, "pending");
     assert.equal(merchantPendingOrder.items.length, 1);
     assert.ok(merchantPendingOrder.merchantSubtotalPaise > 0);
+    const merchantPage = await app.request("/merchant/orders?limit=1&offset=0", {
+      headers: { Authorization: `Bearer ${merchantSession.token}` },
+    });
+    assert.equal(merchantPage.status, 200);
+    const merchantPageBody = await merchantPage.json() as {
+      orders: { id: string; items: { orderId?: string }[] }[];
+      limit: number; offset: number; hasMore: boolean;
+    };
+    assert.deepEqual([merchantPageBody.limit, merchantPageBody.offset, merchantPageBody.hasMore], [1, 0, false]);
+    assert.equal(merchantPageBody.orders[0].id, riderOrder.id);
+    assert.equal(merchantPageBody.orders[0].items[0].orderId, undefined);
+    const merchantLastPage = await app.request("/merchant/orders?limit=1&offset=1", {
+      headers: { Authorization: `Bearer ${merchantSession.token}` },
+    });
+    assert.deepEqual((await merchantLastPage.json() as {orders: unknown[]}).orders, []);
+
     const merchantTwoOrdersPending = await app.request("/merchant/orders", {
       headers: { Authorization: `Bearer ${merchantTwoSession.token}` },
     });
