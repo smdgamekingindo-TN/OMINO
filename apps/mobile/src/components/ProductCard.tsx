@@ -2,8 +2,8 @@ import { Artwork, Icon, imageSource } from "@/components/Artwork";
 import Animated from "react-native-reanimated";
 import { popIn } from "@/components/Motion";
 import { useEffect, useState } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { discountPercent, formatInr, type Product } from "@omino/shared";
+import { Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { createPendingQuantityAction, discountPercent, displayQuantity, formatInr, type PendingQuantity, type Product } from "@omino/shared";
 import { OminoTheme } from "@/constants/theme";
 import { useOmino } from "@/context/OminoContext";
 import { api } from "@/lib/api";
@@ -21,6 +21,9 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
   const [activeProduct, setActiveProduct] = useState<Product>(product);
   const [variants, setVariants] = useState<Product["variants"]>(undefined);
   const [imgFailed, setImgFailed] = useState(false);
+  const [pending, setPending] = useState<PendingQuantity | null>(null);
+  const [runQuantityUpdate] = useState(() => createPendingQuantityAction(setPending));
+  const quantityBusy = pending !== null;
 
   useEffect(() => {
     setActiveProduct(product);
@@ -41,8 +44,8 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
     };
   }, [detailOpen, activeProduct.id]);
 
-  const qty = getQty(product.id);
-  const activeQty = getQty(activeProduct.id);
+  const qty = displayQuantity(getQty(product.id), pending, product.id);
+  const activeQty = displayQuantity(getQty(activeProduct.id), pending, activeProduct.id);
   const fav = isFavorite(product.id);
   const discount = discountPercent(product.pricePaise, product.mrpPaise);
   const activeDiscount = discountPercent(activeProduct.pricePaise, activeProduct.mrpPaise);
@@ -55,9 +58,9 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
 
   async function changeQty(productId: string, next: number) {
     try {
-      await setItemQty(productId, Math.max(0, next));
+      await runQuantityUpdate(productId, next, setItemQty);
     } catch {
-      // ignore temporary failures; UI state stays in sync with the cart
+      Alert.alert("Cart not updated", "Check your connection or try a smaller quantity.");
     }
   }
 
@@ -114,16 +117,16 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
         </View>
 
         {qty === 0 ? (
-          <Pressable onPress={() => void changeQty(product.id, 1)} style={styles.addBtn}>
+          <Pressable disabled={quantityBusy} accessibilityState={{ busy: quantityBusy, disabled: quantityBusy }} onPress={() => void changeQty(product.id, 1)} style={styles.addBtn}>
             <Text style={styles.addBtnText}>ADD</Text>
           </Pressable>
         ) : (
           <View style={styles.stepper}>
-            <Pressable onPress={() => void changeQty(product.id, qty - 1)} style={styles.stepBtn}>
+            <Pressable disabled={quantityBusy} accessibilityState={{ busy: quantityBusy, disabled: quantityBusy }} onPress={() => void changeQty(product.id, qty - 1)} style={styles.stepBtn}>
               <Text style={styles.stepText}>−</Text>
             </Pressable>
             <Animated.Text key={qty} entering={popIn} style={styles.qtyText}>{qty}</Animated.Text>
-            <Pressable onPress={() => void changeQty(product.id, qty + 1)} style={styles.stepBtn}>
+            <Pressable disabled={quantityBusy} accessibilityState={{ busy: quantityBusy, disabled: quantityBusy }} onPress={() => void changeQty(product.id, qty + 1)} style={styles.stepBtn}>
               <Text style={styles.stepText}>+</Text>
             </Pressable>
           </View>
@@ -226,6 +229,7 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
 
                   {activeQty === 0 ? (
                     <Pressable
+                      disabled={quantityBusy} accessibilityState={{ busy: quantityBusy, disabled: quantityBusy }}
                       onPress={() => void changeQty(activeProduct.id, 1)}
                       style={styles.modalAddBtn}
                     >
@@ -234,14 +238,16 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
                   ) : (
                     <View style={styles.modalStepper}>
                       <Pressable
-                        onPress={() => void changeQty(activeProduct.id, activeQty - 1)}
+                        disabled={quantityBusy} accessibilityState={{ busy: quantityBusy, disabled: quantityBusy }}
+                      onPress={() => void changeQty(activeProduct.id, activeQty - 1)}
                         style={styles.modalStepBtn}
                       >
                         <Text style={styles.modalStepText}>−</Text>
                       </Pressable>
                       <Text style={styles.modalQty}>{activeQty}</Text>
                       <Pressable
-                        onPress={() => void changeQty(activeProduct.id, activeQty + 1)}
+                        disabled={quantityBusy} accessibilityState={{ busy: quantityBusy, disabled: quantityBusy }}
+                      onPress={() => void changeQty(activeProduct.id, activeQty + 1)}
                         style={styles.modalStepBtn}
                       >
                         <Text style={styles.modalStepText}>+</Text>

@@ -3,7 +3,7 @@
 import { Heart } from "lucide-react";
 import { Artwork, imageSource } from "@/components/Artwork";
 import { useState } from "react";
-import { discountPercent, formatInr, type Product } from "@omino/shared";
+import { createPendingQuantityAction, discountPercent, displayQuantity, formatInr, type PendingQuantity, type Product } from "@omino/shared";
 import { useOmino } from "./OminoProvider";
 
 type Props = {
@@ -16,13 +16,16 @@ type Props = {
 export function ProductCard({ product, onSelect, className = "", eagerImage = false }: Props) {
   const { getQty, setItemQty, isFavorite, toggleFavorite } = useOmino();
   const [imgFailed, setImgFailed] = useState(false);
-  const qty = getQty(product.id);
+  const [pending, setPending] = useState<PendingQuantity | null>(null);
+  const [changeQuantity] = useState(() => createPendingQuantityAction(setPending));
+  const busy = pending !== null;
+  const qty = displayQuantity(getQty(product.id), pending, product.id);
   const fav = isFavorite(product.id);
   const discount = discountPercent(product.pricePaise, product.mrpPaise);
 
   return (
     <div
-      className={`omino-interactive-card group relative flex flex-col justify-between rounded-2xl border bg-white p-3 transition-all duration-200 ${className}`}
+      className={`omino-interactive-card group relative flex min-h-[17rem] flex-col justify-between rounded-2xl border bg-white p-3 transition-all duration-200 ${className}`}
     >
       {discount > 0 && (
         <span className="absolute left-3 top-0 z-10 rounded-b-md bg-[#2563EB] px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide text-white shadow-sm">
@@ -56,6 +59,9 @@ export function ProductCard({ product, onSelect, className = "", eagerImage = fa
             <img
               src={imageSource(product.imageUrl)}
               alt={product.name}
+              width={272}
+              height={272}
+              decoding="async"
               loading={eagerImage ? "eager" : "lazy"}
               onError={() => setImgFailed(true)}
               className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
@@ -89,7 +95,7 @@ export function ProductCard({ product, onSelect, className = "", eagerImage = fa
         <p className="mt-0.5 text-xs text-[#6B7280]">{product.unit}</p>
       </button>
 
-      <div className="mt-3 flex items-center justify-between gap-2">
+      <div className="mt-3 flex min-h-10 items-center justify-between gap-2" aria-busy={busy}>
         <div className="leading-tight">
           <div className="text-[14px] font-extrabold text-[#1F1F1F]">
             {formatInr(product.pricePaise)}
@@ -104,8 +110,9 @@ export function ProductCard({ product, onSelect, className = "", eagerImage = fa
         {qty === 0 ? (
           <button
             type="button"
-            onClick={() => setItemQty(product.id, 1)}
-            className="rounded-lg px-4 py-1.5 text-xs font-extrabold text-white transition-all duration-150 hover:brightness-110 active:scale-95"
+            disabled={busy}
+            onClick={() => void changeQuantity(product.id, 1, setItemQty)}
+            className="min-w-18 rounded-lg px-4 py-1.5 text-xs font-extrabold text-white transition-all duration-150 hover:brightness-110 active:scale-95"
             style={{ backgroundColor: "#00663c", border: "1px solid #00663c", color: "#FFFFFF" }}
           >
             ADD
@@ -113,11 +120,12 @@ export function ProductCard({ product, onSelect, className = "", eagerImage = fa
         ) : (
           <div
             key={qty}
-            className="omino-pop flex items-center rounded-lg bg-[#0C831F] text-white shadow-sm"
+            className="omino-pop flex min-w-18 items-center justify-between rounded-lg bg-[#0C831F] text-white shadow-sm"
           >
             <button
               type="button"
-              onClick={() => setItemQty(product.id, qty - 1)}
+              disabled={busy}
+              onClick={() => void changeQuantity(product.id, qty - 1, setItemQty)}
               aria-label={`Decrease ${product.name}`}
               className="rounded-l-lg px-2.5 py-1.5 text-xs font-extrabold transition hover:bg-[#096b19] active:scale-90"
             >
@@ -128,7 +136,8 @@ export function ProductCard({ product, onSelect, className = "", eagerImage = fa
             </span>
             <button
               type="button"
-              onClick={() => setItemQty(product.id, qty + 1)}
+              disabled={busy}
+              onClick={() => void changeQuantity(product.id, qty + 1, setItemQty)}
               aria-label={`Increase ${product.name}`}
               className="rounded-r-lg px-2.5 py-1.5 text-xs font-extrabold transition hover:bg-[#096b19] active:scale-90"
             >

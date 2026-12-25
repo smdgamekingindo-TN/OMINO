@@ -2,8 +2,8 @@ import { httpObservability } from "./lib/http-observability";
 import { shopRevisions } from "./db/schema";
 import { defaultShop, shopSchema, type Shop } from "@omino/shared";
 import { enforceLimits } from "./lib/request-limits";
+import { catalogCache } from "./lib/catalog-cache";
 import { checkoutPricingEvents, pricingConfigHistory } from "./db/schema";
-import { hashPartnerPassword } from "./lib/crypto";
 import { z } from "zod";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
@@ -109,6 +109,7 @@ import {
   searchProducts,
 } from "./lib/catalog";
 import { checkoutPricing, clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
+import { hasAdminPermission, type AdminPermission } from "./lib/admin-access";
 import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
 import { sendEmail, sendVerificationOtp, sendPasswordReset } from "./lib/email";
 import { isFirebaseMessagingConfigured, sendFirebasePush } from "./lib/firebase-messaging";
@@ -542,7 +543,7 @@ app.post("/auth/migrate/email/verify", async (c) => {
   if (!consumed) return c.json({ error: "Invalid or expired verification code" }, 401);
   const [updated] = await db.update(users).set({
     email: body.email,
-    passwordHash: hashPassword(body.password),
+    passwordHash: await hashPassword(body.password),
     emailVerifiedAt: new Date(),
   }).where(and(eq(users.id, current.id), isNull(users.email))).returning();
   if (!updated) return c.json({ error: "This account has already been migrated" }, 409);
@@ -561,7 +562,7 @@ app.post("/auth/register", async (c) => {
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
   if (existing) return c.json({ error: "An account with this email already exists" }, 409);
 
-  const passwordHashValue = hashPassword(body.password);
+  const passwordHashValue = await hashPassword(body.password);
   await db.insert(users).values({
     email: body.email,
     passwordHash: passwordHashValue,
@@ -652,7 +653,7 @@ app.post("/auth/email/otp/verify", async (c) => {
 app.post("/auth/login", async (c) => {
   const body = loginSchema.parse(await c.req.json());
   const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
-  if (!user || !user.passwordHash || !user.emailVerifiedAt || !verifyPassword(body.password, user.passwordHash)) {
+  if (!user || !user.passwordHash || !user.emailVerifiedAt || !(await verifyPassword(body.password, user.passwordHash))) {
     return c.json({ error: "Invalid email or password" }, 401);
   }
   const token = randomToken();
@@ -705,7 +706,7 @@ app.post("/auth/password/reset", async (c) => {
     .where(and(eq(passwordResetTokens.id, reset.id), isNull(passwordResetTokens.consumedAt)))
     .returning({ id: passwordResetTokens.id });
   if (!consumed) return c.json({ error: "Invalid or expired password reset link" }, 400);
-  await db.update(users).set({ passwordHash: hashPassword(body.password) }).where(eq(users.id, reset.userId));
+  await db.update(users).set({ passwordHash: await hashPassword(body.password) }).where(eq(users.id, reset.userId));
   await db.delete(sessions).where(eq(sessions.userId, reset.userId));
   return c.json({ ok: true });
 });
@@ -842,7 +843,7 @@ app.post("/payments/webhook", async (c) => {
 });
 
 app.get("/admin/payments/refunds", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "refunds:read");
   const rows = await db.select({
     id: paymentIntents.id,
     userId: paymentIntents.userId,
@@ -905,7 +906,7 @@ app.get("/admin/payments/refunds", async (c) => {
 });
 
 app.post("/admin/payments/intents/:intentId/refund", async (c) => {
-  const admin = await requireAdmin(c);
+  const admin = await requireAdmin(c, "refunds:write");
   const requestBody = await c.req.json().catch(() => ({})) as { reason?: unknown };
   const reason = typeof requestBody.reason === "string" ? requestBody.reason.trim() : "";
   if (reason.length < 5 || reason.length > 500) {
@@ -1011,7 +1012,7 @@ app.post("/admin/payments/intents/:intentId/refund", async (c) => {
 });
 
 app.post("/admin/payments/refunds/:refundId/reconcile", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "refunds:write");
   const refundId = c.req.param("refundId");
   const [intent] = await db.select().from(paymentIntents)
     .where(eq(paymentIntents.gatewayRefundId, refundId)).limit(1);
@@ -1244,13 +1245,13 @@ function shopSources(categories: Awaited<ReturnType<typeof categoryTree>>) {
 }
 
 app.get("/admin/shop", async c => {
-  await requireAdmin(c);
+  await requireAdmin(c, "shop:read");
   const categories = await categoryTree();
   return c.json({...await shopSettings(categories), sources:shopSources(categories)});
 });
 
 app.put("/admin/shop", async c => {
-  const admin = await requireAdmin(c);
+  const admin = await requireAdmin(c, "shop:write");
   if (!admin) return c.json({error:"Sign in as an admin to publish."},403);
   const {revision,shop} = z.object({revision:z.number().int().nonnegative(),shop:shopSchema}).parse(await c.req.json());
   const sources = shopSources(await categoryTree());
@@ -1326,7 +1327,7 @@ app.get("/home", async (c) => {
 });
 
 app.get("/categories", async (c) => {
-  return c.json({ categories: await categoryTree() });
+  return c.json({ categories: await catalogCache.categories(categoryTree) });
 });
 
 app.get("/categories/:id/products", async (c) => {
@@ -1966,7 +1967,10 @@ app.get("/orders/:id/stream", async (c) => {
 // Admin Panel API
 // ---------------------------------------------------------------------------
 
-async function requireAdmin(c: { req: { header: (name: string) => string | undefined } }) {
+async function requireAdmin(
+  c: { req: { header: (name: string) => string | undefined } },
+  permission: AdminPermission,
+) {
   const auth = c.req.header("authorization");
   if (auth?.startsWith("Bearer ")) {
     const token = auth.slice(7).trim();
@@ -1986,6 +1990,9 @@ async function requireAdmin(c: { req: { header: (name: string) => string | undef
         .limit(1);
 
       if (sess && sess.isActive && sess.expiresAt.getTime() > Date.now()) {
+        if (!hasAdminPermission(sess.role, permission)) {
+          throw Object.assign(new Error("Admin permission required"), { status: 403 });
+        }
         return {
           id: sess.adminId,
           email: sess.email,
@@ -2016,7 +2023,7 @@ app.post("/admin/auth/login", async (c) => {
     .where(eq(adminAccounts.email, email))
     .limit(1);
 
-  if (!account || !account.isActive || !verifyPassword(body.password, account.passwordHash)) {
+  if (!account || !account.isActive || !hasAdminPermission(account.role, "session") || !(await verifyPassword(body.password, account.passwordHash))) {
     return c.json({ error: "Invalid email or password" }, 401);
   }
 
@@ -2039,7 +2046,7 @@ app.post("/admin/auth/login", async (c) => {
 });
 
 app.post("/admin/auth/logout-all", async c => {
-  const account=await requireAdmin(c);
+  const account=await requireAdmin(c, "session");
   if (!account) return c.json({error:"Admin session required"},401);
   await db.transaction(async tx=>{
     await tx.delete(adminSessions).where(eq(adminSessions.adminId,account.id));
@@ -2060,12 +2067,12 @@ app.post("/admin/auth/logout", async (c) => {
 });
 
 app.get("/admin/auth/me", async (c) => {
-  const admin = await requireAdmin(c);
+  const admin = await requireAdmin(c, "session");
   return c.json({ admin });
 });
 
 app.get("/admin/orders", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "orders:read");
   const requestedLimit = Number(c.req.query("limit") ?? 25);
   const requestedOffset = Number(c.req.query("offset") ?? 0);
   const limit = Number.isFinite(requestedLimit)
@@ -2104,14 +2111,14 @@ app.post("/partner-applications", async (c) => {
   if (account) return c.json(conflict, 409);
   const { password, ...profile } = input;
   const [created] = await db.insert(partnerApplications)
-    .values({ ...profile, passwordHash: await hashPartnerPassword(password) })
+    .values({ ...profile, passwordHash: await hashPassword(password) })
     .onConflictDoNothing().returning({ id: partnerApplications.id });
   if (!created) return c.json(conflict, 409);
   return c.json({ status: "pending" }, 202);
 });
 
 app.post("/admin/partner-applications/:id/review", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "partners:write");
   const id = resourceId.parse(c.req.param("id"));
   const { decision } = z.object({ decision: z.enum(["approve", "reject"]) }).strict().parse(await c.req.json());
   await db.transaction(async tx => {
@@ -2132,24 +2139,25 @@ app.post("/admin/partner-applications/:id/review", async (c) => {
 });
 
 app.get("/admin/overview", async (c) => {
-  await requireAdmin(c);
+  const admin = await requireAdmin(c, "overview");
+  const can = (permission: AdminPermission) => !admin || hasAdminPermission(admin.role, permission);
   const [allProducts, orderRows, orderStatsRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows] =
     await Promise.all([
-      listProducts(),
-      db.select().from(orders)
+      can("catalog:read") ? listProducts() : [],
+      can("orders:read") ? db.select().from(orders)
         .orderBy(desc(orders.createdAt), desc(orders.id))
-        .limit(25),
-      db.select({
+        .limit(25) : [],
+      can("orders:read") || can("revenue:read") ? db.select({
         totalOrders: sql<number>`count(*)::int`,
         activeOrders: sql<number>`count(*) filter (where ${orders.cancelledAt} is null and coalesce(${orders.statusOverride}, 'placed') not in ('delivered', 'cancelled'))::int`,
         revenuePaise: sql<number>`coalesce(sum(${orders.grandTotalPaise}) filter (where ${orders.cancelledAt} is null and coalesce(${orders.statusOverride}, 'placed') <> 'cancelled'), 0)::double precision`,
-      }).from(orders),
-      categoryTree(),
-      db.select(bannerFields).from(banners).orderBy(banners.sortOrder),
-      db.select().from(serviceAreas).orderBy(serviceAreas.pincode),
-      db.select().from(coupons).orderBy(desc(coupons.createdAt)),
-      db.select().from(supportClaims).orderBy(desc(supportClaims.createdAt)),
-      db.select({
+      }).from(orders) : [],
+      can("catalog:read") ? categoryTree() : [],
+      can("catalog:read") ? db.select(bannerFields).from(banners).orderBy(banners.sortOrder) : [],
+      can("areas:write") ? db.select().from(serviceAreas).orderBy(serviceAreas.pincode) : [],
+      can("coupons:read") ? db.select().from(coupons).orderBy(desc(coupons.createdAt)) : [],
+      can("claims:read") ? db.select().from(supportClaims).orderBy(desc(supportClaims.createdAt)) : [],
+      can("riders:read") ? db.select({
         id: riders.id,
         name: riders.name,
         phone: riders.phone,
@@ -2159,7 +2167,7 @@ app.get("/admin/overview", async (c) => {
         isActive: riders.isActive,
         isOnline: riders.isOnline,
         createdAt: riders.createdAt,
-      }).from(riders).orderBy(desc(riders.createdAt)),
+      }).from(riders).orderBy(desc(riders.createdAt)) : [],
     ]);
 
   // Serialize independent orders concurrently and reuse the rows already
@@ -2180,24 +2188,24 @@ app.get("/admin/overview", async (c) => {
   const activeOrders = orderStats?.activeOrders ?? 0;
 
   return c.json({
-    applications: await db.select({
+    applications: can("partners:read") ? await db.select({
       id: partnerApplications.id, role: partnerApplications.role, name: partnerApplications.name,
       phone: partnerApplications.phone, email: partnerApplications.email, createdAt: partnerApplications.createdAt,
       details: sql<string>`coalesce(${partnerApplications.address}, concat_ws(' · ', ${partnerApplications.vehicle}, ${partnerApplications.pincode}))`,
-    }).from(partnerApplications).orderBy(asc(partnerApplications.createdAt)).limit(100),
+    }).from(partnerApplications).orderBy(asc(partnerApplications.createdAt)).limit(100) : [],
     stats: {
-      revenuePaise,
-      totalOrders: orderStats?.totalOrders ?? 0,
-      activeOrders,
+      revenuePaise: can("revenue:read") ? revenuePaise : 0,
+      totalOrders: can("orders:read") ? orderStats?.totalOrders ?? 0 : 0,
+      activeOrders: can("orders:read") ? activeOrders : 0,
       totalProducts: allProducts.length,
       serviceAreasCount: areaRows.length,
     },
     products: allProducts,
-    merchants: (await db.select({
+    merchants: can("partners:read") ? (await db.select({
       id: merchants.id, name: merchants.name, phone: merchants.phone,
       email: merchants.email, address: merchants.address, isActive: merchants.isActive,
       createdAt: merchants.createdAt,
-    }).from(merchants).orderBy(merchants.name)).map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
+    }).from(merchants).orderBy(merchants.name)).map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })) : [],
     orders: serializedOrders,
     categories: cats,
     banners: bannerRows,
@@ -2227,7 +2235,7 @@ app.get("/admin/overview", async (c) => {
 });
 
 app.post("/admin/notifications", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "notifications:write");
   const body = adminBroadcastSchema.parse(await c.req.json());
   await pushNotificationSafely({
     userId: body.userId ?? null,
@@ -2239,7 +2247,7 @@ app.post("/admin/notifications", async (c) => {
 });
 
 app.post("/admin/categories", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "catalog:write");
   const body = adminCategoryInputSchema.parse(await c.req.json());
   const slug = `${body.name}-${Date.now().toString(36)}`
     .toLowerCase()
@@ -2257,20 +2265,22 @@ app.post("/admin/categories", async (c) => {
       sortOrder: 0,
     })
     .returning(categoryFields);
+  await catalogCache.invalidateCategories();
   return c.json({ category: created });
 });
 
 app.patch("/admin/categories/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "catalog:write");
   const body = adminCategoryImageSchema.parse(await c.req.json());
   const [category] = await db.update(categories).set(body)
     .where(eq(categories.id, resourceId.parse(c.req.param("id")))).returning(categoryFields);
   if (!category) return c.json({ error: "Category not found" }, 404);
+  await catalogCache.invalidateCategories();
   return c.json({ category });
 });
 
 app.get("/admin/merchants", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "partners:read");
   const rows = await db.select({
     id: merchants.id, name: merchants.name, phone: merchants.phone,
     email: merchants.email, address: merchants.address, isActive: merchants.isActive,
@@ -2280,7 +2290,7 @@ app.get("/admin/merchants", async (c) => {
 });
 
 app.post("/admin/merchants", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "partners:write");
   const body = adminMerchantInputSchema.parse(await c.req.json());
   const [existingEmail] = await db.select({ id: merchants.id }).from(merchants)
     .where(eq(merchants.email, body.email)).limit(1);
@@ -2288,7 +2298,7 @@ app.post("/admin/merchants", async (c) => {
   const { password, ...merchantData } = body;
   const [created] = await db.insert(merchants).values({
     ...merchantData,
-    passwordHash: hashPassword(password),
+    passwordHash: await hashPassword(password),
   }).returning({
     id: merchants.id, name: merchants.name, phone: merchants.phone,
     email: merchants.email, address: merchants.address, isActive: merchants.isActive,
@@ -2298,7 +2308,7 @@ app.post("/admin/merchants", async (c) => {
 });
 
 app.patch("/admin/merchants/:id/credentials", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "partners:write");
   const merchantId = resourceId.parse(c.req.param("id"));
   const body = adminMerchantCredentialsSchema.parse(await c.req.json());
   const [merchant] = await db.select({ id: merchants.id })
@@ -2308,7 +2318,7 @@ app.patch("/admin/merchants/:id/credentials", async (c) => {
     .where(and(eq(merchants.email, body.email), sql`${merchants.id} <> ${merchantId}`)).limit(1);
   if (existingEmail) return c.json({ error: "A merchant already uses this email" }, 409);
   const [updated] = await db.update(merchants)
-    .set({ email: body.email, passwordHash: hashPassword(body.password) })
+    .set({ email: body.email, passwordHash: await hashPassword(body.password) })
     .where(eq(merchants.id, merchantId))
     .returning({
       id: merchants.id, name: merchants.name, phone: merchants.phone,
@@ -2320,7 +2330,7 @@ app.patch("/admin/merchants/:id/credentials", async (c) => {
 });
 
 app.post("/admin/products", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "catalog:write");
   const body = adminProductInputSchema.parse(await c.req.json());
   if (body.pricePaise > body.mrpPaise) {
     return c.json({ error: "Price cannot exceed MRP" }, 400);
@@ -2367,7 +2377,7 @@ app.post("/admin/products", async (c) => {
 });
 
 app.post("/admin/products/bulk", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "catalog:write");
   const body = adminBulkProductsSchema.parse(await c.req.json());
   if (body.items.some(item => item.pricePaise > item.mrpPaise)) {
     return c.json({ error: "Price cannot exceed MRP" }, 400);
@@ -2428,7 +2438,7 @@ app.post("/admin/products/bulk", async (c) => {
 });
 
 app.patch("/admin/products/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "catalog:write");
   const productId = resourceId.parse(c.req.param("id"));
   const body = adminProductPatchSchema.parse(await c.req.json());
   const existing = await getProduct(productId);
@@ -2473,7 +2483,7 @@ app.patch("/admin/products/:id", async (c) => {
 });
 
 app.delete("/admin/products/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "catalog:write");
   const productId = resourceId.parse(c.req.param("id"));
   const [used] = await db
     .select({ id: orderItems.id })
@@ -2492,7 +2502,7 @@ app.delete("/admin/products/:id", async (c) => {
 });
 
 app.patch("/admin/orders/:id/status", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "orders:write");
   const orderId = resourceId.parse(c.req.param("id"));
   const body = adminOrderStatusSchema.parse(await c.req.json());
   const [row] = await db
@@ -2612,7 +2622,7 @@ app.patch("/admin/orders/:id/status", async (c) => {
 });
 
 app.post("/admin/banners", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "catalog:write");
   const body = adminBannerInputSchema.parse(await c.req.json());
   const [latest] = await db.select({ sortOrder: banners.sortOrder }).from(banners).orderBy(desc(banners.sortOrder)).limit(1);
   const [created] = await db
@@ -2623,7 +2633,7 @@ app.post("/admin/banners", async (c) => {
 });
 
 app.patch("/admin/banners/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "catalog:write");
   const body = adminBannerPatchSchema.parse(await c.req.json());
   const [updated] = await db.update(banners).set(body).where(eq(banners.id, resourceId.parse(c.req.param("id")))).returning(bannerFields);
   if (!updated) return c.json({ error: "Banner not found" }, 404);
@@ -2631,13 +2641,13 @@ app.patch("/admin/banners/:id", async (c) => {
 });
 
 app.delete("/admin/banners/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "catalog:write");
   await db.delete(banners).where(eq(banners.id, resourceId.parse(c.req.param("id"))));
   return c.json({ ok: true });
 });
 
 app.post("/admin/service-areas", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "areas:write");
   const body = adminServiceAreaInputSchema.parse(await c.req.json());
   const [created] = await db
     .insert(serviceAreas)
@@ -2655,7 +2665,7 @@ app.post("/admin/service-areas", async (c) => {
 });
 
 app.delete("/admin/service-areas/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "areas:write");
   await db.delete(serviceAreas).where(eq(serviceAreas.id, resourceId.parse(c.req.param("id"))));
   return c.json({ ok: true });
 });
@@ -2724,7 +2734,7 @@ for (const role of ["merchant", "rider"] as const) {
         isNull(emailChallenges.consumedAt), gte(emailChallenges.expiresAt, new Date())))
       .returning({ id: emailChallenges.id });
     if (!consumed) return c.json({ error: "Invalid or expired reset code" }, 400);
-    const [account] = await db.update(table).set({ passwordHash: hashPassword(password) })
+    const [account] = await db.update(table).set({ passwordHash: await hashPassword(password) })
       .where(and(eq(table.email, email), eq(table.isActive, true))).returning({ id: table.id });
     if (!account) return c.json({ error: "Unable to reset password" }, 400);
     if (role === "merchant") await db.delete(merchantSessions).where(eq(merchantSessions.merchantId, account.id));
@@ -2764,7 +2774,8 @@ app.post("/merchant/auth/logout", async (c) => {
 
 app.get("/merchant/orders", async (c) => {
   const merchant = await requireMerchant(c);
-  const rows = await db.select({
+  const page = optionalOrderPage(c.req.query("limit"), c.req.query("offset"));
+  const query = db.select({
     id: merchantOrderFulfillments.id,
     orderId: merchantOrderFulfillments.orderId,
     status: merchantOrderFulfillments.status,
@@ -2779,12 +2790,13 @@ app.get("/merchant/orders", async (c) => {
     .from(merchantOrderFulfillments)
     .innerJoin(orders, eq(merchantOrderFulfillments.orderId, orders.id))
     .where(and(eq(merchantOrderFulfillments.merchantId, merchant.id), isNull(orders.cancelledAt)))
-    .orderBy(desc(orders.createdAt))
-    .limit(100);
+    .orderBy(desc(orders.createdAt), desc(orders.id));
+  const limitedRows = page ? await query.limit(page.limit + 1).offset(page.offset) : await query.limit(100);
+  const rows = page ? limitedRows.slice(0, page.limit) : limitedRows;
 
-  const merchantOrders = [];
-  for (const row of rows) {
-    const items = await db.select({
+  const [itemRows, customerRows, addressRows] = rows.length ? await Promise.all([
+    db.select({
+      orderId: orderItems.orderId,
       productId: orderItems.productId,
       name: orderItems.name,
       unit: orderItems.unit,
@@ -2793,13 +2805,23 @@ app.get("/merchant/orders", async (c) => {
       pricePaise: orderItems.pricePaise,
     })
       .from(orderItems)
-      .where(and(eq(orderItems.orderId, row.orderId), eq(orderItems.merchantId, merchant.id)));
-    const [customer] = await db.select({ name: users.name, phone: users.phone })
-      .from(users).where(eq(users.id, row.userId)).limit(1);
-    const [address] = await db.select({
-      label: addresses.label, line1: addresses.line1, line2: addresses.line2,
+      .where(and(inArray(orderItems.orderId, rows.map((row) => row.orderId)), eq(orderItems.merchantId, merchant.id))),
+    db.select({ id: users.id, name: users.name, phone: users.phone }).from(users)
+      .where(inArray(users.id, [...new Set(rows.map((row) => row.userId))])),
+    db.select({
+      id: addresses.id, label: addresses.label, line1: addresses.line1, line2: addresses.line2,
       landmark: addresses.landmark, pincode: addresses.pincode, city: addresses.city,
-    }).from(addresses).where(eq(addresses.id, row.addressId)).limit(1);
+    }).from(addresses).where(inArray(addresses.id, [...new Set(rows.map((row) => row.addressId))])),
+  ]) : [[], [], []] as const;
+  const itemsByOrder = groupBy(itemRows.slice(), (row) => row.orderId);
+  const customers = new Map(customerRows.map((row) => [row.id, row]));
+  const deliveryAddresses = new Map(addressRows.map(({ id, ...address }) => [id, address]));
+
+  const merchantOrders = [];
+  for (const row of rows) {
+    const items = (itemsByOrder.get(row.orderId) ?? []).map(({ orderId: _orderId, ...item }) => item);
+    const customer = customers.get(row.userId);
+    const address = deliveryAddresses.get(row.addressId);
     merchantOrders.push({
       id: row.orderId,
       status: row.status,
@@ -2817,6 +2839,7 @@ app.get("/merchant/orders", async (c) => {
   return c.json({
     merchant: { id: merchant.id, name: merchant.name, email: merchant.email, phone: merchant.phone, address: merchant.address },
     orders: merchantOrders,
+    ...(page ? { ...page, hasMore: limitedRows.length > page.limit } : {}),
   });
 });
 
@@ -2981,9 +3004,10 @@ async function sendFcmToActor(actorType: "client" | "admin" | "rider" | "merchan
 }
 
 async function sendFcmToAllAdmins(title: string, body: string, data: Record<string, string> = {}) {
-  const admins = await db.select({ id: adminAccounts.id }).from(adminAccounts)
+  const admins = await db.select({ id: adminAccounts.id, role: adminAccounts.role }).from(adminAccounts)
     .where(eq(adminAccounts.isActive, true));
-  await Promise.allSettled(admins.map(({ id }) => sendFcmToActor("admin", id, title, body, data)));
+  await Promise.allSettled(admins.filter(({ role }) => hasAdminPermission(role, "orders:read"))
+    .map(({ id }) => sendFcmToActor("admin", id, title, body, data)));
 }
 app.post("/push/fcm/client", async (c) => {
   const user = requireUser(c.get("user"));
@@ -2996,13 +3020,13 @@ app.delete("/push/fcm/client", async (c) => {
   return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
 });
 app.post("/push/fcm/admin", async (c) => {
-  const admin = await requireAdmin(c);
+  const admin = await requireAdmin(c, "orders:read");
   if (!admin) return c.json({ error: "Admin session required" }, 401);
   const result = await registerFcmDevice(c, "admin", admin.id);
   return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
 });
 app.delete("/push/fcm/admin", async (c) => {
-  const admin = await requireAdmin(c);
+  const admin = await requireAdmin(c, "session");
   if (!admin) return c.json({ error: "Admin session required" }, 401);
   const result = await removeFcmDevice(c, "admin", admin.id);
   return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
@@ -3300,14 +3324,14 @@ const pricingConfigInput = z.object({
   smallCartThresholdPaise: z.number().int().min(0).max(10000000),
 }).strict();
 app.get("/admin/pricing", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "pricing:read");
   const history = await db.select().from(pricingConfigHistory).orderBy(desc(pricingConfigHistory.createdAt), desc(pricingConfigHistory.id)).limit(30);
   const active = await checkoutPricing();
   const events = await db.select().from(checkoutPricingEvents).orderBy(desc(checkoutPricingEvents.id)).limit(2);
   return c.json({ configuration: history[0] ?? active.pricing, history, active, events, checkoutEnabled: active.id !== null });
 });
 app.post("/admin/pricing/activate", async (c) => {
-  const admin = await requireAdmin(c);
+  const admin = await requireAdmin(c, "pricing:write");
   if (!admin) return c.json({ error: "Authenticated admin account required" }, 403);
   const input = z.object({
     configurationId: z.string().uuid().nullable(),
@@ -3332,7 +3356,7 @@ app.post("/admin/pricing/activate", async (c) => {
 });
 
 app.post("/admin/pricing/preview", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "pricing:read");
   const input = z.object({
     itemTotalPaise: z.number().int().min(0).max(10000000),
     couponCode: z.string().max(64).optional(),
@@ -3346,7 +3370,7 @@ app.post("/admin/pricing/preview", async (c) => {
 });
 
 app.put("/admin/pricing", async (c) => {
-  const admin = await requireAdmin(c);
+  const admin = await requireAdmin(c, "pricing:write");
   if (!admin) return c.json({ error: "Authenticated admin account required to change pricing" }, 403);
   const input = pricingConfigInput.parse(await c.req.json());
   const [configuration] = await db.insert(pricingConfigHistory).values({ ...input, changedBy: admin.email }).returning();
@@ -3354,13 +3378,13 @@ app.put("/admin/pricing", async (c) => {
 });
 
 app.get("/admin/coupons", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "coupons:read");
   const rows = await db.select().from(coupons).orderBy(desc(coupons.createdAt));
   return c.json({ coupons: rows });
 });
 
 app.post("/admin/coupons", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "coupons:write");
   const body = adminCouponInputSchema.parse(await c.req.json());
   const code = body.code.toUpperCase();
   if (["FIRST20","OMINO50","FREEDEL"].includes(code)) return c.json({error:"Reserved coupon code"},409);
@@ -3382,7 +3406,7 @@ app.post("/admin/coupons", async (c) => {
 });
 
 app.patch("/admin/coupons/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "coupons:write");
   const id = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json();
   const [existing] = await db
@@ -3403,7 +3427,7 @@ app.patch("/admin/coupons/:id", async (c) => {
 });
 
 app.delete("/admin/coupons/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "coupons:write");
   const id = resourceId.parse(c.req.param("id"));
   await db.delete(coupons).where(eq(coupons.id, id));
   return c.json({ ok: true });
@@ -3445,7 +3469,7 @@ app.post("/orders/:id/claim", async (c) => {
 });
 
 app.post("/admin/claims/:id/resolve", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "claims:write");
   const claimId = resourceId.parse(c.req.param("id"));
   const {status} = z.object({status:z.enum(["approved","rejected"])}).parse(await c.req.json());
   if (status === "approved") return c.json({error:"Wallet refunds are paused. This claim remains open."},409);
@@ -3989,7 +4013,7 @@ app.patch("/rider/requests/:id/complete", async (c) => {
 });
 
 app.get("/admin/riders", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "riders:read");
   const rows = await db.select().from(riders).orderBy(desc(riders.createdAt));
   return c.json({
     riders: rows.map((r) => ({
@@ -4007,13 +4031,13 @@ app.get("/admin/riders", async (c) => {
 });
 
 app.post("/admin/riders", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "riders:write");
   const body = adminRiderCreateSchema.parse(await c.req.json());
   const [created] = await db.insert(riders).values({ name: body.name, phone: body.phone, email: body.email, passwordHash: await hashPassword(body.password), vehicle: body.vehicle, pincode: body.pincode, isActive: true }).returning();
   return c.json({ rider: { id: created.id, name: created.name, phone: created.phone, email: created.email, vehicle: created.vehicle, pincode: created.pincode, rating: created.rating, isActive: created.isActive, isOnline: created.isOnline, createdAt: created.createdAt.toISOString() } });
 });
 app.post("/admin/riders/bulk", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "riders:write");
   const body = adminBulkRidersSchema.parse(await c.req.json());
   const inserted = await db
     .insert(riders)
@@ -4031,7 +4055,7 @@ app.post("/admin/riders/bulk", async (c) => {
 });
 
 app.patch("/admin/riders/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "riders:write");
   const id = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json().catch(() => ({}));
   const [existing] = await db
@@ -4064,14 +4088,14 @@ app.patch("/admin/riders/:id", async (c) => {
 });
 
 app.delete("/admin/riders/:id", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "riders:write");
   const id = resourceId.parse(c.req.param("id"));
   await db.delete(riders).where(eq(riders.id, id));
   return c.json({ ok: true });
 });
 
 app.patch("/admin/orders/:id/assign-rider", async (c) => {
-  await requireAdmin(c);
+  await requireAdmin(c, "orders:write");
   const orderId = resourceId.parse(c.req.param("id"));
   const body = adminAssignRiderSchema.parse(await c.req.json());
   const [order] = await db

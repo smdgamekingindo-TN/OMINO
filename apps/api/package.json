@@ -9,7 +9,7 @@
     "db:push": "tsx src/db/migrate.ts && drizzle-kit push && tsx src/db/migrate-chat-media.ts && tsx src/db/migrate-rider-availability.ts && tsx src/db/migrate-merchant-orders.ts && tsx src/db/migrate-web-push.ts && tsx src/db/migrate-rider-accounts.ts && tsx src/db/migrate-product-image-columns.ts",
     "db:seed": "tsx src/db/seed.ts",
     "admin:create": "tsx src/scripts/create-admin.ts",
-    "test": "NODE_ENV=test node --import tsx --test --test-timeout=120000 src/index.test.ts src/browser-session.test.ts src/lib/http-observability.test.ts src/checkout-retry.test.ts",
+    "test": "NODE_ENV=test node --import tsx --test --test-timeout=120000 src/index.test.ts src/browser-session.test.ts src/lib/http-observability.test.ts src/checkout-retry.test.ts src/lib/crypto.test.ts src/admin-access.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "db:backup:decrypt": "node ../../scripts/decrypt-db-backup.mjs",
@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.19.1",
+    "@node-rs/argon2": "2.0.2",
     "@omino/shared": "workspace:*",
     "drizzle-orm": "^0.44.5",
     "hono": "^4.9.8",
@@ -26,8 +27,8 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "drizzle-kit": "^0.31.4",
     "@types/node": "^24.3.0",
+    "drizzle-kit": "^0.31.4",
     "tsx": "^4.20.5",
     "typescript": "^5.9.2"
   }

@@ -14,6 +14,7 @@ on:
       - audit/restore-neon-portability
       - readiness/restore-cli
       - readiness/expo-account-relink
+      - readiness/overnight-review
   workflow_dispatch:
 
 permissions:
@@ -60,7 +61,7 @@ jobs:
           cache: pnpm
 
       - name: Test company location and build site
-        run: node --test apps/company/coverage.test.mjs && node apps/company/build.mjs
+        run: node --test apps/company/company.test.mjs apps/company/coverage.test.mjs && node apps/company/build.mjs
       - name: Build and test standalone gateway
         working-directory: apps/load-balancer
         run: |
@@ -81,13 +82,13 @@ jobs:
           node scripts/backup-restore-drill.mjs
 
       - name: Test API latency reporting
-        run: node --test tests/http-latency.test.mjs
+        run: node --test tests/http-latency.test.mjs tests/ops-readiness.test.mjs
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Test admin photo encoding
-        run: node --experimental-strip-types --test tests/admin-photo.test.mjs
+      - name: Test admin photo encoding and pending cart quantities
+        run: node --experimental-strip-types --test tests/admin-photo.test.mjs tests/mobile-photo.test.mjs tests/pending-quantity.test.mjs
 
       - name: Test Android update selection
         run: node --experimental-strip-types --test tests/android-updates.test.mjs
@@ -123,6 +124,8 @@ jobs:
         run: pnpm --filter @omino/api db:seed
 
       - name: Run API integration tests
+        env:
+          OMINO_PASSWORD_HASH_WRITE: "argon2id"
         timeout-minutes: 4
         run: pnpm --filter @omino/api test
 
