@@ -1358,6 +1358,8 @@ function PricingPanel({ token }: { token: string }) {
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState<string | null>(null);
+  const [previewTotal, setPreviewTotal] = useState("500");
   const load = useCallback(async () => {
     setLoading(true); setReady(false); setError("");
     try {
@@ -1392,6 +1394,26 @@ function PricingPanel({ token }: { token: string }) {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to save pricing"); }
     finally { setLoading(false); }
   }
+  async function previewCharges() {
+    const amount = Number(previewTotal);
+    if (!/^\\d+(\\.\\d{1,2})?$/.test(previewTotal.trim()) || !Number.isFinite(amount) || amount < 0 || amount > 100000) {
+      setError("Enter a valid sample cart amount (₹0–₹100,000).");
+      return;
+    }
+    setLoading(true); setError(""); setPreview(null);
+    try {
+      const response = await fetch(API_URL + "/admin/pricing/preview", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ itemTotalPaise: Math.round(amount * 100), tipPaise: 0, hasOminoPass: false }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Unable to preview charges");
+      const bill = data.bill;
+      setPreview("Cart ₹" + amount.toFixed(2) + " · Delivery ₹" + (bill.deliveryFeePaise / 100).toFixed(2) + " · Handling ₹" + (bill.handlingFeePaise / 100).toFixed(2) + " · Total ₹" + (bill.totalPaise / 100).toFixed(2));
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to preview charges"); }
+    finally { setLoading(false); }
+  }
   async function activate(configurationId: string | null) {
     if (loading) return;
     setLoading(true); setError(""); setMessage("");
@@ -1420,6 +1442,13 @@ function PricingPanel({ token }: { token: string }) {
       {!!message && <Text style={styles.link}>{message}</Text>}
       <Pressable disabled={!ready || loading} style={[styles.primary, { opacity: !ready || loading ? 0.5 : 1 }]} onPress={() => Alert.alert("Save pricing draft?", "This records your settings without changing live customer charges.", [{ text: "Cancel", style: "cancel" }, { text: "Save draft", onPress: () => void save() }])}><Text style={styles.primaryText}>{loading ? "Working…" : "Save pricing draft"}</Text></Pressable>
       <Pressable disabled={loading} style={styles.secondary} onPress={() => void load()}><Text style={styles.secondaryText}>Reload saved settings</Text></Pressable>
+    </View>
+    <View style={styles.productCard}>
+      <Text style={styles.heading}>Preview customer checkout</Text>
+      <Text style={styles.sectionHint}>Preview uses the latest saved draft; it does not activate or change charges.</Text>
+      <TextInput accessibilityLabel="Sample cart value in rupees" keyboardType="decimal-pad" value={previewTotal} onChangeText={setPreviewTotal} style={styles.input} />
+      <Pressable disabled={loading} style={styles.secondary} onPress={() => void previewCharges()}><Text style={styles.secondaryText}>Preview charges</Text></Pressable>
+      {!!preview && <Text style={styles.link}>{preview}</Text>}
     </View>
     <Text style={styles.heading}>Pricing history</Text>
     <Text style={styles.sectionHint}>{active.id ? "Custom checkout pricing active" : "Default checkout pricing active"}. Activate a saved version below to change customer charges.</Text>
