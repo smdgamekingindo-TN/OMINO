@@ -11,7 +11,7 @@ declare global {
 
 // Compact, self-contained map icons: rider scooter, customer person, and store.
 // SVG data URLs avoid external image hosting and keep map markers consistent.
-function mapIcon(kind: "rider" | "customer" | "store") {
+function mapIcon(maps: any, kind: "rider" | "customer" | "store") {
   const color = kind === "rider" ? "#176B38" : kind === "customer" ? "#243D68" : "#6554D9";
   const glyph = kind === "rider"
     ? '<circle cx="10" cy="29" r="4" fill="none" stroke="white" stroke-width="2.5"/><circle cx="31" cy="29" r="4" fill="none" stroke="white" stroke-width="2.5"/><path d="M10 29h11l5-10h6l4 10M18 29l-5-11h9M26 19l-3-5h-5" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
@@ -19,7 +19,7 @@ function mapIcon(kind: "rider" | "customer" | "store") {
       ? '<circle cx="21" cy="14" r="5" fill="white"/><path d="M11 32v-4c0-6 4-9 10-9s10 3 10 9v4" fill="white"/>'
       : '<path d="M10 18h22v17H10zM8 18l4-9h18l4 9z" fill="none" stroke="white" stroke-width="2.5"/><path d="M18 35V24h7v11" stroke="white" stroke-width="2" fill="none"/>';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="${color}" stroke="white" stroke-width="3"/><g transform="translate(1 1)">${glyph}</g></svg>`;
-  return { url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg), scaledSize: { width: 44, height: 44 }, anchor: { x: 22, y: 22 } };
+  return { url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg), scaledSize: new maps.Size(44, 44), anchor: new maps.Point(22, 22) };
 }
 
 let mapsLoader: Promise<any> | null = null;
@@ -96,12 +96,12 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
         if (cancelled) return;
         destinationMarker = new maps.Marker({
           map, position: point, title: "Customer delivery address",
-          icon: mapIcon("customer"), zIndex: 3,
+          icon: mapIcon(maps, "customer"), zIndex: 3,
         });
         if (origin) {
           originMarker = new maps.Marker({
             map, position: origin, title: live ? "Delivery rider" : "OMINO store",
-            icon: mapIcon(live ? "rider" : "store"), zIndex: 2,
+            icon: mapIcon(maps, live ? "rider" : "store"), zIndex: 2,
           });
           directionsRenderer = new maps.DirectionsRenderer({
             map, suppressMarkers: true, preserveViewport: false,
