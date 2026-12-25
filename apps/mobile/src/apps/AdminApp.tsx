@@ -1427,6 +1427,8 @@ function PricingPanel({ token }: { token: string }) {
       if (!response.ok) throw new Error(data.error ?? "Unable to activate pricing");
       setActive({ id: data.active?.id ?? null, version: data.active?.version ?? active.version + 1 });
       setMessage(configurationId ? "Charges activated for customer checkout." : "Custom charges disabled; default checkout pricing restored.");
+      setPreview(null);
+      await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to activate pricing"); }
     finally { setLoading(false); }
   }
@@ -1445,7 +1447,7 @@ function PricingPanel({ token }: { token: string }) {
     </View>
     <View style={styles.productCard}>
       <Text style={styles.heading}>Preview customer checkout</Text>
-      <Text style={styles.sectionHint}>Preview uses the latest saved draft; it does not activate or change charges.</Text>
+      <Text style={styles.sectionHint}>Preview uses the latest saved draft, which may differ from active checkout charges. Save your edits first to preview them. This does not activate charges.</Text>
       <TextInput accessibilityLabel="Sample cart value in rupees" keyboardType="decimal-pad" value={previewTotal} onChangeText={setPreviewTotal} style={styles.input} />
       <Pressable disabled={loading} style={styles.secondary} onPress={() => void previewCharges()}><Text style={styles.secondaryText}>Preview charges</Text></Pressable>
       {!!preview && <Text style={styles.link}>{preview}</Text>}
