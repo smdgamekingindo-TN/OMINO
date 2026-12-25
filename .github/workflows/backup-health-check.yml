@@ -15,17 +15,16 @@ concurrency:
 jobs:
   verify:
     name: Verify latest encrypted Google Drive backup
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    container: postgres:18-bookworm
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18-bookworm
         env:
           POSTGRES_DB: restore_admin
           POSTGRES_USER: restore_test
           POSTGRES_PASSWORD: restore_test
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U restore_test -d restore_admin"
           --health-interval 10s
@@ -34,17 +33,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Install PostgreSQL 16 client
+      - name: Verify PostgreSQL 18 tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes ca-certificates curl gnupg
-          sudo install -d /usr/share/postgresql-common/pgdg
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor --yes -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
-          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo \"$VERSION_CODENAME\")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          for tool in pg_dump pg_restore psql; do
+            version=$("$tool" --version)
+            echo "$version"
+            [[ "$version" =~ \(PostgreSQL\)\ 18\. ]]
+          done
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -60,24 +60,31 @@ jobs:
           GOOGLE_DRIVE_REFRESH_TOKEN: ${{ secrets.GOOGLE_DRIVE_REFRESH_TOKEN }}
           GOOGLE_DRIVE_BACKUP_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_BACKUP_FOLDER_ID }}
         run: |
+          missing=0
           for name in OMINO_BACKUP_ENCRYPTION_KEY GOOGLE_DRIVE_CLIENT_ID GOOGLE_DRIVE_CLIENT_SECRET GOOGLE_DRIVE_REFRESH_TOKEN GOOGLE_DRIVE_BACKUP_FOLDER_ID; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing GitHub Actions secret: $name"
-              exit 1
+              missing=1
             fi
           done
+          if (( missing )); then exit 1; fi
           echo "Backup verification configuration is present."
 
       - name: Download, authenticate and inspect latest backup
         env:
           OMINO_BACKUP_ENCRYPTION_KEY: ${{ secrets.OMINO_BACKUP_ENCRYPTION_KEY }}
           OMINO_BACKUP_MAX_AGE_HOURS: "36"
-          RESTORE_TEST_ADMIN_DATABASE_URL: postgres://restore_test:restore_test@127.0.0.1:5432/restore_admin
+          RESTORE_TEST_ADMIN_DATABASE_URL: postgres://restore_test:restore_test@postgres:5432/restore_admin
           GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
           GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET }}
           GOOGLE_DRIVE_REFRESH_TOKEN: ${{ secrets.GOOGLE_DRIVE_REFRESH_TOKEN }}
           GOOGLE_DRIVE_BACKUP_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_BACKUP_FOLDER_ID }}
-        run: node scripts/verify-drive-backup.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(psql "$RESTORE_TEST_ADMIN_DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c 'SHOW server_version_num')
+          [[ "$version" =~ ^18[0-9]{4}$ ]]
+          node scripts/verify-drive-backup.mjs
 
       - name: Write backup failure summary
         if: failure()

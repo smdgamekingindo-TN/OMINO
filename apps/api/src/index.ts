@@ -1,3 +1,4 @@
+import { httpObservability } from "./lib/http-observability";
 import { shopRevisions } from "./db/schema";
 import { defaultShop, shopSchema, type Shop } from "@omino/shared";
 import { enforceLimits } from "./lib/request-limits";
@@ -77,6 +78,7 @@ import {
   notificationReads,
   orderItems,
   orders,
+  checkoutRequests,
   otpChallenges,
   emailChallenges,
   passwordResetTokens,
@@ -130,15 +132,7 @@ type Variables = {
 
 const app = new Hono<{ Variables: Variables }>();
 
-// Route patterns keep account identifiers and query strings out of access logs.
-app.use("*", async (c, next) => {
-  const started = Date.now();
-  await next();
-  if (!c.res.headers.has("Cache-Control") || c.res.headers.has("X-Cart-Id")) {
-    c.header("Cache-Control", "private, no-store");
-  }
-  console.info("[api]", c.req.method, c.req.matchedRoutes.at(-1)?.path ?? "*", c.res.status, Date.now() - started);
-});
+app.use("*", httpObservability);
 
 // Native Capacitor apps use localhost as their WebView origin.
 const allowedOrigins = new Set([
@@ -172,7 +166,7 @@ app.use(
       "X-Cart-Id",
       ...(process.env.NODE_ENV === "production" ? [] : ["X-Admin-Key"]),
     ],
-    exposeHeaders: ["X-Cart-Id"],
+    exposeHeaders: ["X-Cart-Id", "X-Request-Id"],
   }),
 );
 
@@ -335,31 +329,72 @@ function toAddress(row: typeof addresses.$inferSelect): Address {
 async function serializeOrder(
   orderId: string,
   existingOrder?: typeof orders.$inferSelect,
+  executor: Pick<typeof db, "select"> = db,
 ): Promise<Order | null> {
   const order =
     existingOrder ??
-    (await db.select().from(orders).where(eq(orders.id, orderId)).limit(1))[0];
+    (await executor.select().from(orders).where(eq(orders.id, orderId)).limit(1))[0];
   if (!order) return null;
-  // These records are independent once the order is loaded. Fetch them
-  // together so order serialization does not add avoidable database latency.
-  const [addressRows, items, riderRows] = await Promise.all([
-    db
-      .select()
-      .from(addresses)
-      .where(eq(addresses.id, order.addressId))
-      .limit(1),
-    db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
-    order.assignedRiderId
-      ? db
-          .select()
-          .from(riders)
-          .where(eq(riders.id, order.assignedRiderId))
-          .limit(1)
-      : Promise.resolve([]),
-  ]);
+  const [result] = await serializeOrderBatch([order], executor);
+  return result ?? null;
+}
+
+const ORDER_BATCH_SIZE = 500;
+
+function chunks<T>(rows: T[]): T[][] {
+  const batches: T[][] = [];
+  for (let offset = 0; offset < rows.length; offset += ORDER_BATCH_SIZE) {
+    batches.push(rows.slice(offset, offset + ORDER_BATCH_SIZE));
+  }
+  return batches;
+}
+
+function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const group = groups.get(k);
+    if (group) group.push(row);
+    else groups.set(k, [row]);
+  }
+  return groups;
+}
+
+async function serializeOrderBatch(orderRows: (typeof orders.$inferSelect)[], executor: Pick<typeof db, "select"> = db): Promise<Order[]> {
+  const result: Order[] = [];
+  for (const batch of chunks(orderRows)) {
+    const riderIds = [...new Set(batch.flatMap((row) => row.assignedRiderId ? [row.assignedRiderId] : []))];
+    const [addressRows, itemRows, riderRows] = await Promise.all([
+      executor.select().from(addresses).where(inArray(addresses.id, [...new Set(batch.map((row) => row.addressId))])),
+      executor.select().from(orderItems).where(inArray(orderItems.orderId, batch.map((row) => row.id))),
+      riderIds.length
+        ? executor.select().from(riders).where(inArray(riders.id, riderIds))
+        : Promise.resolve([]),
+    ]);
+    const addressesById = new Map(addressRows.map((row) => [row.id, row]));
+    const itemsByOrder = groupBy(itemRows, (row) => row.orderId);
+    const ridersById = new Map(riderRows.map((row) => [row.id, row]));
+    for (const order of batch) {
+      result.push(formatOrder(
+        order,
+        addressesById.get(order.addressId),
+        itemsByOrder.get(order.id) ?? [],
+        order.assignedRiderId ? ridersById.get(order.assignedRiderId) : undefined,
+      ));
+    }
+  }
+  return result;
+}
+
+function formatOrder(
+  order: typeof orders.$inferSelect,
+  existingAddress: typeof addresses.$inferSelect | undefined,
+  items: (typeof orderItems.$inferSelect)[],
+  rider: typeof riders.$inferSelect | undefined,
+): Order {
   // Older/imported orders can outlive or lack their address row. Keep the
   // admin overview resilient instead of crashing the entire dashboard.
-  const address = addressRows[0] ?? {
+  const address = existingAddress ?? {
     id: order.addressId,
     label: "Address unavailable",
     line1: "Address unavailable",
@@ -370,7 +405,6 @@ async function serializeOrder(
     userId: order.userId,
     createdAt: order.createdAt,
   };
-  const rider = riderRows[0];
   const assignedRider = rider
     ? {
         name: rider.name,
@@ -462,13 +496,6 @@ app.onError((error, c) => {
   }
   if ("status" in error && error.status === 429) c.header("Retry-After","60");
   const status = "status" in error && typeof error.status === "number" ? error.status : 500;
-  if (status >= 500) {
-    console.error("[api] Request failed", {
-      method: c.req.method,
-      route: c.req.routePath,
-      status,
-    });
-  }
   const message =
     status >= 500 && process.env.NODE_ENV === "production"
       ? "Internal server error"
@@ -1533,30 +1560,58 @@ app.post("/orders", async (c) => {
   if (body.paymentMethod !== "cod" || body.gatewayOrderId || body.gatewayPaymentId || body.gatewaySignature) {
     return c.json({ error: "Only Cash on Delivery is available right now." }, 400);
   }
-  const [address] = await db
-    .select()
-    .from(addresses)
-    .where(and(eq(addresses.id, body.addressId), eq(addresses.userId, user.id)))
-    .limit(1);
-  if (!address) return c.json({ error: "Address not found" }, 404);
-
-  const [area] = await db
-    .select()
-    .from(serviceAreas)
-    .where(eq(serviceAreas.pincode, address.pincode))
-    .limit(1);
-  if (!area) return c.json({ error: "Address pincode is not serviceable" }, 400);
-
-  const cart = await readCart(c.get("cartId"));
-  if (!cart.items.length) return c.json({ error: "Cart is empty" }, 400);
-
-  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass, cart.bill.pricing);
-  if (body.couponCode && !bill.couponCode) return c.json({error:"Coupon unavailable or minimum not met. Remove it and try again."},409);
-  if (body.expectedTotalPaise !== undefined && body.expectedTotalPaise !== bill.grandTotalPaise) {
-    return c.json({ error: "Your total changed. Review the updated bill before placing your order." }, 409);
-  }
   const cartId = c.get("cartId");
-  const orderId = await db.transaction(async (tx) => {
+  const key = body.idempotencyKey;
+  // Only accepted COD intent fields participate. Cart state changes after a
+  // successful checkout, so it must not be part of the request fingerprint.
+  const requestHash = hashValue(JSON.stringify([
+    body.addressId.toLowerCase(),
+    body.paymentMethod,
+    body.couponCode?.toUpperCase() || null,
+    body.tipPaise ?? 0,
+    body.expectedTotalPaise ?? null,
+  ]));
+  const checkout = await db.transaction(async (tx) => {
+    if (key) {
+      // Same owner and key must serialize even if their cart changed. Use a
+      // separate bigint advisory-lock namespace from the existing cart lock.
+      const scope = "checkout-request:" + user.id + ":" + key;
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${scope}, 0))`);
+      const [previous] = await tx.select().from(checkoutRequests)
+        .where(and(eq(checkoutRequests.userId, user.id), eq(checkoutRequests.key, key))).limit(1);
+      if (previous) {
+        if (previous.requestHash !== requestHash) {
+          throw Object.assign(new Error("This checkout key was already used for a different request."), { status: 409 });
+        }
+        return { kind: "replay" as const, order: previous.response };
+      }
+    }
+
+    const [address] = await tx
+      .select()
+      .from(addresses)
+      .where(and(eq(addresses.id, body.addressId), eq(addresses.userId, user.id)))
+      .limit(1);
+    if (!address) throw Object.assign(new Error("Address not found"), { status: 404 });
+
+    const [area] = await tx
+      .select()
+      .from(serviceAreas)
+      .where(eq(serviceAreas.pincode, address.pincode))
+      .limit(1);
+    if (!area) throw Object.assign(new Error("Address pincode is not serviceable"), { status: 400 });
+
+    const cart = await readCart(cartId, tx);
+    if (!cart.items.length) throw Object.assign(new Error("Cart is empty"), { status: 400 });
+
+    const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass, cart.bill.pricing, tx);
+    if (body.couponCode && !bill.couponCode) {
+      throw Object.assign(new Error("Coupon unavailable or minimum not met. Remove it and try again."), { status: 409 });
+    }
+    if (body.expectedTotalPaise !== undefined && body.expectedTotalPaise !== bill.grandTotalPaise) {
+      throw Object.assign(new Error("Your total changed. Review the updated bill before placing your order."), { status: 409 });
+    }
+
     // Serialize checkout submissions for one cart across API instances.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${cartId}))`);
     const lockedCart = await readCart(cartId, tx);
@@ -1637,14 +1692,23 @@ app.post("/orders", async (c) => {
     }
 
     await tx.delete(cartItems).where(eq(cartItems.cartId, cartId));
-    return order.id;
+    const response = await serializeOrder(order.id, order, tx);
+    if (!response) throw new Error("Checkout confirmation unavailable");
+    if (key) {
+      await tx.insert(checkoutRequests).values({
+        userId: user.id, orderId: order.id, key, requestHash, response,
+      });
+    }
+    return { kind: "created" as const, order: response, etaMinutes: area.etaMinutes };
   });
 
+  if (checkout.kind === "replay") return c.json({ order: checkout.order });
+  const orderId = checkout.order.id;
   await notifyAfterCommit(async () => {
     await pushNotificationSafely({
       userId: user.id,
       title: "Order confirmed",
-      body: `Order #${orderId.slice(0, 8)} is confirmed and arriving in ${area.etaMinutes} mins.`,
+      body: `Order #${orderId.slice(0, 8)} is confirmed and arriving in ${checkout.etaMinutes} mins.`,
       type: "order",
       orderId,
     });
@@ -1661,22 +1725,36 @@ app.post("/orders", async (c) => {
       .catch(() => console.warn("[fcm] admin order alert failed"));
   });
 
-  return c.json({ order: await serializeOrder(orderId) });
+  return c.json({ order: checkout.order });
 });
+
+function optionalOrderPage(limitValue: string | undefined, offsetValue: string | undefined) {
+  // Clients without pagination parameters keep their existing list and shape.
+  if (limitValue === undefined && offsetValue === undefined) return undefined;
+  const limit = Number(limitValue ?? 25);
+  const offset = Number(offsetValue ?? 0);
+  return {
+    limit: Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 25,
+    offset: Number.isFinite(offset) ? Math.min(2_147_483_647, Math.max(0, Math.floor(offset))) : 0,
+  };
+}
+
+async function listScopedOrders(scope: ReturnType<typeof eq>, page?: ReturnType<typeof optionalOrderPage>) {
+  const query = db.select().from(orders).where(scope).orderBy(desc(orders.createdAt), desc(orders.id));
+  const rows = page ? await query.limit(page.limit + 1).offset(page.offset) : await query;
+  return {
+    rows: page ? rows.slice(0, page.limit) : rows,
+    metadata: page ? { ...page, hasMore: rows.length > page.limit } : {},
+  };
+}
 
 app.get("/orders", async (c) => {
   const user = requireUser(c.get("user"));
-  const rows = await db
-    .select()
-    .from(orders)
-    .where(eq(orders.userId, user.id))
-    .orderBy(desc(orders.createdAt));
-  const payload = [];
-  for (const row of rows) {
-    const order = await serializeOrder(row.id);
-    if (order) payload.push(order);
-  }
-  return c.json({ orders: payload });
+  const { rows, metadata } = await listScopedOrders(
+    eq(orders.userId, user.id),
+    optionalOrderPage(c.req.query("limit"), c.req.query("offset")),
+  );
+  return c.json({ orders: await serializeOrderBatch(rows), ...metadata });
 });
 
 app.get("/orders/:id", async (c) => {
@@ -2002,10 +2080,7 @@ app.get("/admin/orders", async (c) => {
       .offset(offset),
     db.select({ total: sql<number>`count(*)::int` }).from(orders),
   ]);
-  const serializedOrders = (await Promise.all(
-    orderRows.map((row) => serializeOrder(row.id, row)),
-  ))
-    .filter((order): order is Order => order !== null)
+  const serializedOrders = (await serializeOrderBatch(orderRows))
     .map((order): AdminOrder => ({
       ...order,
       customerPhone: "Private",
@@ -3081,10 +3156,15 @@ app.get("/rider/orders", async (c) => {
       return aLocal - bLocal || a.createdAt.getTime() - b.createdAt.getTime();
     });
 
+    const waitingPortions = waitingOrders.length
+      ? await db.select({ orderId: merchantOrderFulfillments.orderId, status: merchantOrderFulfillments.status })
+          .from(merchantOrderFulfillments)
+          .where(inArray(merchantOrderFulfillments.orderId, waitingOrders.map((order) => order.id)))
+      : [];
+    const portionsByWaitingOrder = groupBy(waitingPortions, (portion) => portion.orderId);
+
     for (const waitingOrder of prioritizedOrders) {
-      const portions = await db.select({ status: merchantOrderFulfillments.status })
-        .from(merchantOrderFulfillments)
-        .where(eq(merchantOrderFulfillments.orderId, waitingOrder.id));
+      const portions = portionsByWaitingOrder.get(waitingOrder.id) ?? [];
       if (portions.length === 0 || portions.some((portion) => portion.status !== "completed")) continue;
 
       const [claimed] = await db.update(orders)
@@ -3108,21 +3188,31 @@ app.get("/rider/orders", async (c) => {
     }
   }
 
-  const orderRows = await db.select().from(orders)
-    .where(eq(orders.assignedRiderId, rider.id)).orderBy(desc(orders.createdAt));
+  const { rows: orderRows, metadata } = await listScopedOrders(
+    eq(orders.assignedRiderId, rider.id),
+    optionalOrderPage(c.req.query("limit"), c.req.query("offset")),
+  );
   const serialized: AdminOrder[] = [];
-  for (const row of orderRows) {
-    const order = await serializeOrder(row.id);
-    if (!order) continue;
-    const [customer] = await db.select({ phone: users.phone, name: users.name })
-      .from(users).where(eq(users.id, row.userId)).limit(1);
-    const portions = await db.select({ status: merchantOrderFulfillments.status })
-      .from(merchantOrderFulfillments)
-      .where(eq(merchantOrderFulfillments.orderId, row.id));
-    const merchantReady = portions.length === 0 || portions.every((portion) => portion.status === "completed");
-    serialized.push({ ...order, merchantReady, customerPhone: customer?.phone ?? "unknown", customerName: customer?.name ?? null });
+  for (const batch of chunks(orderRows)) {
+    const [formatted, customers, portions] = await Promise.all([
+      serializeOrderBatch(batch),
+      db.select({ id: users.id, phone: users.phone, name: users.name })
+        .from(users).where(inArray(users.id, [...new Set(batch.map((row) => row.userId))])),
+      db.select({ orderId: merchantOrderFulfillments.orderId, status: merchantOrderFulfillments.status })
+        .from(merchantOrderFulfillments)
+        .where(inArray(merchantOrderFulfillments.orderId, batch.map((row) => row.id))),
+    ]);
+    const customersById = new Map(customers.map((customer) => [customer.id, customer]));
+    const orderById = new Map(batch.map((row) => [row.id, row]));
+    const portionsByOrder = groupBy(portions, (portion) => portion.orderId);
+    for (const order of formatted) {
+      const source = orderById.get(order.id);
+      const customer = source ? customersById.get(source.userId) : undefined;
+      const merchantReady = (portionsByOrder.get(order.id) ?? []).every((portion) => portion.status === "completed");
+      serialized.push({ ...order, merchantReady, customerPhone: customer?.phone ?? "unknown", customerName: customer?.name ?? null });
+    }
   }
-  return c.json({ orders: serialized, isOnline: rider.isOnline });
+  return c.json({ orders: serialized, isOnline: rider.isOnline, ...metadata });
 });
 
 app.patch("/rider/orders/:id/status", async (c) => {

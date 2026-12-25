@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { Order } from "@omino/shared";
 import {
   boolean,
   check,
@@ -7,6 +8,8 @@ import {
   serial,
   index,
   pgTable,
+  jsonb,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -275,6 +278,17 @@ export const orders = pgTable("orders", {
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const checkoutRequests = pgTable("checkout_requests", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  key: uuid("idempotency_key").notNull(),
+  orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+  requestHash: text("request_hash").notNull(),
+  response: jsonb("response").$type<Order>().notNull(),
+}, table => [
+  primaryKey({ columns: [table.userId, table.key] }),
+  index("checkout_requests_order_idx").on(table.orderId),
+]);
 
 export const orderItems = pgTable("order_items", {
   id: uuid("id").defaultRandom().primaryKey(),

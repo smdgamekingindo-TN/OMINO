@@ -138,7 +138,7 @@ export async function browserProxy(
       "Content-Security-Policy":
         "default-src 'none'; frame-ancestors 'none'; sandbox",
     });
-    for (const h of ["content-type", "x-cart-id", "retry-after"]) {
+    for (const h of ["content-type", "x-cart-id", "retry-after", "x-request-id"]) {
       const v = response.headers.get(h);
       if (v) out.set(h, v);
     }

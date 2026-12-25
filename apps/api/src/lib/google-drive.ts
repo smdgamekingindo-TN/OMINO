@@ -26,6 +26,7 @@ async function accessToken(): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
   const config = driveConfig();
   const response = await fetch("https://oauth2.googleapis.com/token", {
+    signal: AbortSignal.timeout(8_000),
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -75,6 +76,7 @@ export async function uploadDriveImage(dataUrl: string, fileName: string): Promi
     Buffer.from(`\r\n--${boundary}--`),
   ]);
   const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", {
+    signal: AbortSignal.timeout(20_000),
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -93,6 +95,7 @@ export async function uploadDriveImage(dataUrl: string, fileName: string): Promi
 export async function downloadDriveImage(fileId: string): Promise<{ bytes: ArrayBuffer; contentType: string }> {
   const token = await accessToken();
   const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
+    signal: AbortSignal.timeout(20_000),
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) {
@@ -121,6 +124,7 @@ export async function uploadDriveMedia(bytes: Uint8Array, mimeType: string, file
     Buffer.from(`\r\n--${boundary}--`),
   ]);
   const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", {
+    signal: AbortSignal.timeout(20_000),
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -139,6 +143,7 @@ export async function uploadDriveMedia(bytes: Uint8Array, mimeType: string, file
 export async function downloadDriveMedia(fileId: string): Promise<{ bytes: ArrayBuffer; contentType: string }> {
   const token = await accessToken();
   const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
+    signal: AbortSignal.timeout(20_000),
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) {

@@ -752,22 +752,39 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise + 1 }),
     });
     assert.equal(staleOrder.status, 409);
-    const checkoutResponses = await Promise.all([
-      app.request("/orders", {
-        method: "POST",
-        headers: checkoutHeaders,
-        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise }),
-      }),
-      app.request("/orders", {
-        method: "POST",
-        headers: checkoutHeaders,
-        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise }),
-      }),
-    ]);
-    const successfulCheckouts = checkoutResponses.filter((response) => response.status === 200);
-    assert.equal(successfulCheckouts.length, 1);
-    assert.ok(checkoutResponses.every((response) => [200, 400, 409].includes(response.status)));
-    const { order } = (await successfulCheckouts[0]!.json()) as {
+    const idempotencyKey = crypto.randomUUID();
+    const checkoutPayload = { addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise, idempotencyKey };
+    const checkout = (payload = checkoutPayload, headers = checkoutHeaders) => app.request("/orders", {
+      method: "POST", headers, body: JSON.stringify(payload),
+    });
+    const preconditionFailure = await checkout({ ...checkoutPayload, expectedTotalPaise: confirmed.grandTotalPaise + 1 });
+    assert.equal(preconditionFailure.status, 409);
+    const [created, concurrent] = await Promise.all([checkout(), checkout()]);
+    assert.equal(created.status, 200);
+    assert.equal(concurrent.status, 200);
+    const originalResult = await created.clone().json();
+    assert.deepEqual(await concurrent.json(), originalResult);
+    const retry = await checkout();
+    assert.equal(retry.status, 200);
+    assert.deepEqual(await retry.json(), originalResult);
+    const conflict = await checkout({ ...checkoutPayload, expectedTotalPaise: confirmed.grandTotalPaise + 1 });
+    assert.equal(conflict.status, 409);
+    const history = await app.request("/orders", { headers: checkoutHeaders });
+    assert.equal(history.status, 200);
+    assert.equal((await history.json() as { orders: unknown[] }).orders.length, 1);
+
+    const [differentCustomer] = await db.insert(users).values({ name: "Unrelated checkout customer" }).returning({ id: users.id });
+    const otherToken = crypto.randomUUID();
+    try {
+      await db.insert(sessions).values({ userId: differentCustomer!.id, tokenHash: hashValue(otherToken), expiresAt: new Date(Date.now() + 60000) });
+      const blocked = await checkout(checkoutPayload, { ...checkoutHeaders, Authorization: "Bearer " + otherToken });
+      assert.equal(blocked.status, 404);
+    } finally {
+      await db.delete(sessions).where(eq(sessions.userId, differentCustomer!.id));
+      await db.delete(carts).where(eq(carts.userId, differentCustomer!.id));
+      await db.delete(users).where(eq(users.id, differentCustomer!.id));
+    }
+    const { order } = (await created.json()) as {
       order: {
         id: string;
         paymentStatus: string;
@@ -789,6 +806,26 @@ describe("OMINO API endpoints", () => {
     assert.ok(order.tracking.rider.name.length > 0);
     // Coordinates must remain unavailable until a rider sends verified GPS data.
     assert.equal(order.tracking.riderCoords, null);
+
+    const customerHeaders = { Authorization: `Bearer ${session.token}` };
+    const customerLegacyList = await app.request("/orders", { headers: customerHeaders });
+    assert.equal(customerLegacyList.status, 200);
+    const customerLegacyBody = await customerLegacyList.json() as { orders: { id: string; address: { id: string }; items: unknown[] }[] };
+    assert.deepEqual(Object.keys(customerLegacyBody), ["orders"]);
+    assert.equal(customerLegacyBody.orders[0]?.id, order.id);
+    assert.equal(customerLegacyBody.orders[0]?.address.id, address.id);
+    assert.ok(customerLegacyBody.orders[0]?.items.length);
+
+    const customerPage = await app.request("/orders?limit=1&offset=0", { headers: customerHeaders });
+    assert.equal(customerPage.status, 200);
+    const customerPageBody = await customerPage.json();
+    assert.equal(customerPageBody.limit, 1);
+    assert.equal(customerPageBody.offset, 0);
+    assert.equal(customerPageBody.hasMore, customerLegacyBody.orders.length > 1);
+    assert.deepEqual(customerPageBody.orders.map((entry: {id: string}) => entry.id), customerLegacyBody.orders.slice(0, 1).map((entry) => entry.id));
+    const pastCustomerPage = await app.request("/orders?limit=1&offset=100", { headers: customerHeaders });
+    assert.deepEqual(await pastCustomerPage.json(), { orders: [], limit: 1, offset: 100, hasMore: false });
+    assert.equal((await app.request("/orders?limit=1")).status, 401);
 
     const gpsRes = await app.request(`/rider/orders/${order.id}/location`, {
       method: "POST",
@@ -1535,6 +1572,17 @@ describe("OMINO API endpoints", () => {
     assert.equal(assignedRiderOrders.status, 200);
     const assignedRiderOrdersBody = (await assignedRiderOrders.json()) as { orders: { id: string }[] };
     assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === riderOrder.id));
+
+    const riderPage = await app.request("/rider/orders?limit=1&offset=0", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    const riderPageBody = await riderPage.json() as { orders: { id: string }[]; isOnline: boolean; limit: number; offset: number; hasMore: boolean };
+    assert.equal(riderPage.status, 200);
+    assert.deepEqual(riderPageBody.orders.map((entry) => entry.id), assignedRiderOrdersBody.orders.slice(0, 1).map((entry) => entry.id));
+    assert.equal(riderPageBody.limit, 1);
+    assert.equal(riderPageBody.offset, 0);
+    assert.equal(riderPageBody.hasMore, assignedRiderOrdersBody.orders.length > 1);
+    assert.equal(typeof riderPageBody.isOnline, "boolean");
 
     const backwardsAdminStatus = await app.request(
       `/admin/orders/${riderOrder.id}/status`,

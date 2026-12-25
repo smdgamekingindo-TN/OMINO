@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - feature/email-password-auth
+      - readiness/phase-1
   workflow_dispatch:
 
 permissions:
@@ -71,8 +72,14 @@ jobs:
           node --test tests/backup-decryption.test.mjs tests/backup-retention.test.mjs tests/verify-drive-backup.test.mjs
           node scripts/backup-restore-drill.mjs
 
+      - name: Test API latency reporting
+        run: node --test tests/http-latency.test.mjs
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Test admin photo encoding
+        run: node --experimental-strip-types --test tests/admin-photo.test.mjs
 
       - name: Test Android update selection
         run: node --experimental-strip-types --test tests/android-updates.test.mjs
