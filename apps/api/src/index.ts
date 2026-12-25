@@ -550,7 +550,16 @@ app.post("/auth/register", async (c) => {
     try {
       await sendVerificationOtp(body.email, code);
     } catch (error) {
-      console.error("[email] Registration verification delivery failed");
+      // Log only a bounded, non-sensitive failure category; never log tokens, OTPs, or provider response bodies.
+      const reason = error instanceof Error ? error.message : "";
+      const failureCategory = reason === "Gmail API is not configured" || reason === "Gmail sender address is not configured"
+        ? "configuration"
+        : reason === "Unable to authenticate with Gmail API"
+          ? "oauth_token_exchange"
+          : /^Gmail API send failed with status (\d{3})/.test(reason)
+            ? `gmail_send_http_${reason.match(/^Gmail API send failed with status (\d{3})/)?.[1]}`
+            : "unknown_email_delivery_error";
+      console.error("[email] Registration verification delivery failed", { category: failureCategory });
       await db.delete(emailChallenges).where(eq(emailChallenges.email, body.email));
       await db.delete(users).where(eq(users.email, body.email));
       return c.json({ error: "Email delivery is temporarily unavailable. Please try again later." }, 503);
