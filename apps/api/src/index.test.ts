@@ -469,14 +469,6 @@ describe("OMINO API endpoints", () => {
     try {
       assert.equal((await patch({ mrpPaise: 4900 })).status, 400);
       assert.equal((await patch({ name: "   " })).status, 400);
-      if (!process.env.GOOGLE_DRIVE_CLIENT_ID) {
-        const imageDataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
-        assert.equal((await patch({ imageDataUrl })).status, 200);
-        const saved = await (await app.request("/products/" + product.id)).json();
-        const image = await app.request(saved.product.imageUrl);
-        assert.equal(image.headers.get("Content-Type"), "image/png");
-        assert.equal(Buffer.from(await image.arrayBuffer()).toString("base64"), imageDataUrl.split(",")[1]);
-      }
       const updated = await patch({ name: "Fixture oats", unit: "375 g", brand: "Grainlab" });
       assert.equal(updated.status, 200);
       const result = await (await app.request("/search?q=375%20GRAINLAB%20oats")).json();
@@ -490,6 +482,98 @@ describe("OMINO API endpoints", () => {
       assert.ok(!literal.products.some((item: { id: string }) => item.id === product.id));
     } finally {
       await db.delete(products).where(eq(products.id, product.id));
+    }
+  });
+
+  it("stores new product photos only in Drive and does not overwrite legacy photos on failure", async (t) => {
+    const home = await (await app.request("/home")).json();
+    const headers = { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" };
+    const name = "Drive migration fixture";
+    const bulkName = "Bulk Drive migration fixture";
+    const categoryId = home.categories[0].children?.[0]?.id ?? home.categories[0].id;
+    const fields = { name, brand: "Drive tests", unit: "1 pack", categoryId, pricePaise: 4995, mrpPaise: 5500 };
+    const imageDataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+    const write = (path: string, body: object, method = "POST") =>
+      app.request(path, { method, headers, body: JSON.stringify(body) });
+    const getRow = async (productName: string) => {
+      const [row] = await db.select().from(products).where(eq(products.name, productName));
+      return row;
+    };
+    const vars = ["GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET", "GOOGLE_DRIVE_REFRESH_TOKEN", "GOOGLE_DRIVE_FOLDER_ID"];
+    const saved = vars.map(key => process.env[key]);
+    let oauthFailed = true;
+    let uploadFailed = false;
+    const privateError = "sensitive mock OAuth diagnostics";
+    const fetchStub = t.mock.method(globalThis, "fetch", async (url: string, options?: RequestInit) => {
+      assert.ok(options?.signal);
+      if (url === "https://oauth2.googleapis.com/token") {
+        return oauthFailed
+          ? Response.json({ error_description: privateError }, { status: 400 })
+          : Response.json({ access_token: "fake-token", expires_in: 1 });
+      }
+      assert.match(url, /^https:\/\/www\.googleapis\.com\/upload\/drive\/v3\/files\?/);
+      return uploadFailed
+        ? Response.json({ error: { message: privateError } }, { status: 403 })
+        : Response.json({ id: "fake-drive-photo" });
+    });
+    try {
+      for (const key of vars) delete process.env[key];
+      const missing = await write("/admin/products", { ...fields, imageDataUrl });
+      assert.equal(missing.status, 424);
+      assert.match((await missing.json()).error, /connect google drive/i);
+      assert.equal(fetchStub.mock.callCount(), 0);
+      assert.equal(await getRow(name), undefined);
+      assert.equal((await write("/admin/products", { ...fields, imageDataUrl: "data:image/png;base64,AAAA" })).status, 400);
+
+      const noPhoto = await write("/admin/products", fields);
+      assert.equal(noPhoto.status, 200);
+      const { product } = await noPhoto.json();
+      const productPath = "/admin/products/" + product.id;
+      await db.update(products).set({ imageDataUrl }).where(eq(products.id, product.id));
+      const legacy = await app.request("/products/" + product.id + "/image");
+      assert.equal(legacy.status, 200);
+      assert.equal(legacy.headers.get("Content-Type"), "image/png");
+      assert.equal(Buffer.from(await legacy.arrayBuffer()).toString("base64"), imageDataUrl.split(",")[1]);
+      assert.equal((await write(productPath, { description: "Legacy photo stays" }, "PATCH")).status, 200);
+      assert.equal((await getRow(name))?.imageDataUrl, imageDataUrl);
+
+      for (const key of vars) process.env[key] = "mock-config";
+      const authFailure = await write(productPath, { imageDataUrl }, "PATCH");
+      assert.equal(authFailure.status, 424);
+      assert.doesNotMatch(await authFailure.text(), /sensitive mock/);
+      assert.equal((await getRow(name))?.imageDataUrl, imageDataUrl);
+
+      oauthFailed = false;
+      uploadFailed = true;
+      const createFailure = await write("/admin/products", { ...fields, name: bulkName, imageDataUrl });
+      assert.equal(createFailure.status, 424);
+      assert.doesNotMatch(await createFailure.text(), /sensitive mock/);
+      assert.equal(await getRow(bulkName), undefined);
+
+      const bulkFailure = await write("/admin/products/bulk", { items: [{ ...fields, name: bulkName, imageDataUrl }] });
+      assert.equal(bulkFailure.status, 400);
+      assert.match((await bulkFailure.json()).error, /single-product endpoint/i);
+      assert.equal(await getRow(bulkName), undefined);
+
+      uploadFailed = false;
+      const createSuccess = await write("/admin/products", { ...fields, name: bulkName, imageDataUrl });
+      assert.equal(createSuccess.status, 200);
+      assert.equal((await getRow(bulkName))?.imageDataUrl, null);
+      assert.equal((await getRow(bulkName))?.imageDriveFileId, "fake-drive-photo");
+
+      assert.equal((await write(productPath, { imageDataUrl }, "PATCH")).status, 200);
+      assert.equal((await getRow(name))?.imageDataUrl, null);
+      assert.equal((await getRow(name))?.imageDriveFileId, "fake-drive-photo");
+      for (const key of vars) delete process.env[key];
+      assert.equal((await write(productPath, { imageDataUrl: null }, "PATCH")).status, 200);
+      assert.equal((await getRow(name))?.imageDriveFileId, null);
+      assert.equal((await app.request("/products/" + product.id + "/image")).status, 404);
+    } finally {
+      vars.forEach((key, index) => {
+        if (saved[index] === undefined) delete process.env[key];
+        else process.env[key] = saved[index];
+      });
+      await db.delete(products).where(or(eq(products.name, name), eq(products.name, bulkName)));
     }
   });
 

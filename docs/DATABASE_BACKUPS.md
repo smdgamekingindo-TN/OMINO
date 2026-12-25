@@ -12,7 +12,7 @@ Add these repository Actions secrets before running the workflow:
 | `OMINO_BACKUP_ENCRYPTION_KEY` | Base64-encoded 32-byte key |
 | `GOOGLE_DRIVE_CLIENT_ID` | OAuth client ID |
 | `GOOGLE_DRIVE_CLIENT_SECRET` | OAuth client secret |
-| `GOOGLE_DRIVE_REFRESH_TOKEN` | OAuth refresh token with permission to create files in the backup folder |
+| `GOOGLE_DRIVE_REFRESH_TOKEN` | OAuth refresh token with permission to list, create, read and update backup-file metadata |
 | `GOOGLE_DRIVE_BACKUP_FOLDER_ID` | Dedicated Google Drive folder ID for backups |
 
 Generate a key locally (do not commit or send it in chat):
@@ -23,29 +23,31 @@ openssl rand -base64 32
 
 Keep a separate offline copy of the key in a password manager or other secure recovery location. If this key is lost, encrypted backups cannot be decrypted. Do not store the key in Google Drive beside the backups.
 
-The OAuth identity must have access to the dedicated backup folder. The workflow uses Google Drive's file upload API and does not make the folder public.
+The OAuth identity must have access to the dedicated backup folder. Use the same OAuth app for backup and verification so both can read the private upload-verification marker. Render image credentials and GitHub backup secrets are configured separately. Keep the folder private, separate from product photos, and do not put the backup key in Drive.
 
 ## Schedule and manual run
 
-The workflow runs daily at 20:30 UTC (02:00 IST). It can also be started from **GitHub → Actions → OMINO Encrypted Database Backup → Run workflow**.
+GitHub checks every six hours and creates a new timestamped encrypted file when the last verified backup is at least 72 hours old, or when none exists. A normal scheduled gap is about 72–78 hours plus runner or upload delays. A recent verified copy causes a normal skip. Use **GitHub → Actions → OMINO Encrypted Database Backup → Run workflow** with the **force** input to create a fresh file immediately.
 
 The workflow fails if any required secret is missing, `pg_dump` fails, encryption fails, Google Drive rejects the upload, or the uploaded object fails verification. It never uploads the plaintext dump. Temporary local dump files are removed when the job finishes.
 
-After upload, the script fetches the Drive file metadata and verifies its ID, name, size, MD5 checksum, parent backup folder, and non-trashed state. A mismatch fails the workflow instead of reporting a successful backup.
+After upload, the script fetches the Drive file metadata and verifies its ID, name, size, MD5 checksum, parent backup folder, and non-trashed state. Only after the checks pass does the script mark the Drive file as verified. Unmarked files, including backups made before this change, remain in Drive but do not postpone a new backup.
 
 ## Decrypt and restore
 
 Download an encrypted backup from the private Drive folder, then decrypt it locally:
 
 ```bash
-export OMINO_BACKUP_ENCRYPTION_KEY='your-base64-key'
+read -rs -p 'Backup key: ' OMINO_BACKUP_ENCRYPTION_KEY; printf '\n'
+export OMINO_BACKUP_ENCRYPTION_KEY
 node scripts/decrypt-db-backup.mjs omino-db-backup.dump.omino.enc omino-restore.dump
+unset OMINO_BACKUP_ENCRYPTION_KEY
 ```
 
 The decrypt script authenticates the AES-256-GCM tag before writing plaintext and refuses to overwrite an existing output file. Restore only to the intended PostgreSQL database after reviewing the target:
 
 ```bash
-pg_restore --dbname="$DATABASE_URL" --no-owner --no-privileges omino-restore.dump
+pg_restore --dbname="$STAGING_DATABASE_URL" --no-owner --no-privileges omino-restore.dump
 ```
 
 A restore should first be tested against a separate staging database. Keep the encryption key and database credentials out of shell history and logs. CI also runs `scripts/backup-restore-drill.mjs`: it creates isolated temporary PostgreSQL databases, writes sample rows, dumps and encrypts the source database, decrypts the backup with the production decryption script, restores it into the separate target database, and verifies the restored rows. The drill uses a generated test key and never connects to the production database.
@@ -77,9 +79,8 @@ The audit lists only encrypted OMINO backup-shaped files in the configured folde
 
 ## Automated Drive backup health verification
 
-The **OMINO Backup Health Check** workflow runs daily at 21:00 UTC (02:30 IST), 30 minutes after the scheduled backup, and can be run manually. It checks that the newest encrypted backup in the configured folder is no older than 36 hours, downloads it to an isolated temporary directory, compares the downloaded byte size and MD5 transfer checksum with Drive metadata, authenticates and decrypts it using AES-256-GCM, and asks PostgreSQL 16 `pg_restore --list` to inspect the archive, then restores it into a fresh, isolated PostgreSQL 16 service database and verifies that user tables exist. The temporary database and downloaded/decrypted files are removed after the check. The workflow never connects to or modifies the production database. It requires the same Google Drive OAuth secrets, folder ID, and encryption key as the backup workflow. A failed check marks the workflow failed; it does not automatically delete or modify any Drive file or database.
-
+The **OMINO Backup Health Check** runs daily at 21:00 UTC (02:30 IST) and can be run manually. It checks the newest marked backup is no older than 84 hours, compares the encrypted file size and transfer checksum, authenticates it with AES-256-GCM, and restores it into an isolated PostgreSQL 18 service database. It checks restored user tables and never connects to production. The 84-hour limit allows a margin for scheduling delays; it does not change the 72-hour backup threshold. Older unmarked files can still be restored manually with the matching key.
 
 ## Failure notifications and recovery
 
-The health-check workflow has permission to open or update one deduplicated GitHub issue titled **[Backup Alert] OMINO Drive backup health check failed** when verification fails. A later successful verification comments on and closes that alert. GitHub repository notifications can deliver the issue alert according to the repository owner's notification settings. The notification uses the workflow's built-in GitHub token; no additional PAT or external messaging secret is required. Keep GitHub Actions and repository issue notifications enabled for the account responsible for operations.
+The health check writes a failure summary to GitHub Actions. Review the run and fix the cause before relying on backups; no issue, Drive deletion, or production database change is performed automatically. A green synthetic drill is not proof that the live database can be backed up with the configured credentials. Before rollout, require one successful real upload followed by its isolated restore check.

@@ -54,7 +54,7 @@ GOOGLE_DRIVE_FOLDER_ID=your-drive-folder-id
 
 The Google account that authorized the refresh token must have access to the target folder. Keep the folder private: the API authenticates to Drive and proxies images, so public file sharing is not required. Do not commit OAuth credentials or refresh tokens to GitHub.
 
-Initialize an empty database once using `pnpm --filter @omino/api db:push`. For existing installations, API startup runs the explicit SQL migrations without interactive schema reconciliation. Category and banner images are stored in PostgreSQL. Product photos use Drive when configured and PostgreSQL otherwise. Existing Drive photos still require the original Drive credentials. Catalog images are public. Use JPEG, PNG or WebP with an encoded size up to 1,500,000 characters.
+Initialize an empty database once using `pnpm --filter @omino/api db:push`. For existing installations, API startup runs the explicit SQL migrations without interactive schema reconciliation. Category and banner images are stored in PostgreSQL. New and replacement product photos must upload to Google Drive before the product is saved. If Drive is unavailable, the API returns HTTP 424 (Failed Dependency) instead of storing it in PostgreSQL. Products can still be created without photos. The CSV importer already sends photo-bearing rows through the single-product endpoint; direct bulk requests reject inline photos rather than ignoring them. Existing PostgreSQL images remain readable and removable; existing Drive photos still require working Drive credentials. Catalog images are public. Use JPEG, PNG or WebP with an encoded size up to 1,500,000 characters.
 
 ## Production checkout and application security
 

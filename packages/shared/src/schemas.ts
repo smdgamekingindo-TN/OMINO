@@ -216,6 +216,7 @@ export const adminBulkProductsSchema = z.object({
         mrpPaise: z.number().int().min(100),
         categoryId: z.string().uuid().optional(),
         categoryHint: z.string().trim().optional(),
+        imageDataUrl: z.null({ invalid_type_error: "Upload photos through the single-product endpoint" }).optional(),
       }),
     )
     .min(1)

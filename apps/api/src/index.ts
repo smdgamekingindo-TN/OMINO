@@ -121,7 +121,8 @@ import {
   verifyRazorpayWebhook,
 } from "./lib/payments";
 import { remainingEta, statusFromAge, trackingFromOrder } from "./lib/status";
-import { driveImagesConfigured, downloadDriveImage, uploadDriveImage } from "./lib/google-drive";
+import { downloadDriveImage } from "./lib/google-drive";
+import { persistProductPhoto } from "./lib/product-photo";
 import { getChatMedia, isChatMediaConfigured, uploadChatMedia } from "./lib/chat-media";
 import { getVapidPublicKey, isAllowedPushEndpoint, savePushSubscription, removePushSubscription, sendPushToActor } from "./lib/web-push";
 
@@ -2335,18 +2336,8 @@ app.post("/admin/products", async (c) => {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 
-  // A temporary Google Drive OAuth/upload failure must not block catalog creation.
-  // Keep the validated image in the database until Drive storage is repaired.
-  let imageDriveFileId: string | null = null;
-  if (body.imageDataUrl && driveImagesConfigured()) {
-    try {
-      imageDriveFileId = await uploadDriveImage(body.imageDataUrl, `${slug}.jpg`);
-    } catch (error) {
-      console.error("[api] Product image storage unavailable; using database fallback", {
-        reason: error instanceof Error ? error.message : "Unknown Drive error",
-      });
-    }
-  }
+  const photo = await persistProductPhoto(body.imageDataUrl, slug);
+  if (!photo.ok) return c.json({ error: photo.message }, photo.status);
   const created = await db.transaction(async (tx) => {
     const [product] = await tx
       .insert(products)
@@ -2360,8 +2351,7 @@ app.post("/admin/products", async (c) => {
           `${body.brand} ${body.name}, packed for a ${body.unit} kitchen run.`,
         emoji: body.emoji,
         tint: body.tint,
-        imageDataUrl: imageDriveFileId ? null : body.imageDataUrl,
-        imageDriveFileId,
+        ...photo.fields,
         pricePaise: body.pricePaise,
         mrpPaise: body.mrpPaise,
         categoryId: body.categoryId,
@@ -2465,16 +2455,9 @@ app.patch("/admin/products/:id", async (c) => {
   }
   if (body.isDeal !== undefined) productUpdates.isDeal = body.isDeal;
   if (body.imageDataUrl !== undefined) {
-    if (body.imageDataUrl && driveImagesConfigured()) {
-      productUpdates.imageDriveFileId = await uploadDriveImage(
-        body.imageDataUrl,
-        `product-${productId}.jpg`,
-      );
-      productUpdates.imageDataUrl = null;
-    } else {
-      productUpdates.imageDriveFileId = null;
-      productUpdates.imageDataUrl = body.imageDataUrl;
-    }
+    const photo = await persistProductPhoto(body.imageDataUrl, `product-${productId}`);
+    if (!photo.ok) return c.json({ error: photo.message }, photo.status);
+    Object.assign(productUpdates, photo.fields);
   }
 
   if (Object.keys(productUpdates).length > 0) {
