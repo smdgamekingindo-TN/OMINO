@@ -1,0 +1,13 @@
+{
+  "name": "@omino/load-balancer",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "build": "node --check server.mjs",
+    "test": "node --check server.mjs"
+  }
+}
