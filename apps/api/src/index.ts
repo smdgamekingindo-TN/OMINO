@@ -1232,20 +1232,21 @@ app.get("/serviceability", async (c) => {
   });
 });
 
-async function shopSettings() {
+async function shopSettings(categories: Awaited<ReturnType<typeof categoryTree>>) {
   const [last] = await db.select().from(shopRevisions).orderBy(desc(shopRevisions.id)).limit(1);
-  return { revision: last?.id ?? 0, shop: last ? shopSchema.parse(JSON.parse(last.configuration)) : defaultShop };
+  return { revision: last?.id ?? 0, shop: last ? shopSchema.parse(JSON.parse(last.configuration)) : defaultShop(categories) };
 }
 
 function shopSources(categories: Awaited<ReturnType<typeof categoryTree>>) {
   return [{id:"best",name:"Best sellers"}, {id:"offers",name:"Products marked as deals"},
     ...categories.flatMap(c => [c,...(c.children ?? [])]).map(c =>
-      ({id:"category:" + c.slug, name:c.name}))];
+      ({id:"category:" + c.id, name:c.name}))];
 }
 
 app.get("/admin/shop", async c => {
   await requireAdmin(c);
-  return c.json({...await shopSettings(), sources:shopSources(await categoryTree())});
+  const categories = await categoryTree();
+  return c.json({...await shopSettings(categories), sources:shopSources(categories)});
 });
 
 app.put("/admin/shop", async c => {
@@ -1271,7 +1272,7 @@ app.put("/admin/shop", async c => {
 async function shopRows(shop:Shop, categories:Awaited<ReturnType<typeof categoryTree>>) {
   const groups = categories.flatMap(c => [c,...(c.children ?? [])]);
   const load = async (source:string) => {
-    const category = groups.find(c => "category:" + c.slug === source);
+    const category = groups.find(c => "category:" + c.id === source);
     if (category) return {categoryId:category.id, products:(await productsForCategory(category.id))?.products ?? []};
     return {products:source === "best" ? await bestsellers() : source === "offers" ? await deals() : []};
   };
@@ -1287,11 +1288,12 @@ async function shopRows(shop:Shop, categories:Awaited<ReturnType<typeof category
 
 app.get("/home", async (c) => {
   const pincodeQuery = c.req.query("pincode");
+  const tree = categoryTree();
   const [bannerRows, categories, settings, combos, areaRows] =
     await Promise.all([
       db.select(bannerFields).from(banners).orderBy(banners.sortOrder),
-      categoryTree(),
-      shopSettings(),
+      tree,
+      tree.then(shopSettings),
       comboCrates(),
       pincodeQuery
         ? db

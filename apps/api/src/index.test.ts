@@ -1,5 +1,5 @@
 import { shopRevisions } from "./db/schema";
-import { localEnd,parseEnd,countdown,shopShelves } from "@omino/shared";
+import { defaultShop,localEnd,parseEnd,countdown,shopShelves } from "@omino/shared";
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { eq, or } from "drizzle-orm";
@@ -1874,6 +1874,10 @@ describe("OMINO API endpoints", () => {
     const pricingHeaders = { "Content-Type": "application/json", Authorization: "Bearer " + loginBody.token };
     assert.equal((await app.request("/admin/shop")).status,401);
     const editor = await (await app.request("/admin/shop",{headers:pricingHeaders})).json();
+    const current = defaultShop([{ ...editor.sources[0], id:"new-category", name:"New group" }]);
+    assert.equal(current.sections[1].source, "category:new-category");
+    assert.ok(editor.shop.sections.every((row:{source:string}) =>
+      editor.sources.some((source:{id:string}) => source.id === row.source)));
     const publish = (shop: unknown) => app.request("/admin/shop", {
       method:"PUT", headers:pricingHeaders, body:JSON.stringify({revision:editor.revision,shop}),
     });

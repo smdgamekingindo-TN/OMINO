@@ -41,23 +41,22 @@ export type ShopEditorData = {
   shop: Shop;
   sources: { id: string; name: string }[];
 };
-export const defaultShop: Shop = {
-  sections: [
-    { title: "Best sellers", source: "best", enabled: true, endsAt: null },
-    { title: "Dairy", source: "category:dairy", enabled: true, endsAt: null },
-    {
-      title: "Fruits & vegetables",
-      source: "category:fruits-veg",
-      enabled: true,
-      endsAt: null,
-    },
-    { title: "Snacks", source: "category:snacks", enabled: true, endsAt: null },
-    { title: "Drinks", source: "category:drinks", enabled: true, endsAt: null },
-  ],
-  filters: [],
-  showCombos: true,
-  showBuyAgain: true,
-};
+export function defaultShop(categories: HomePayload["categories"]): Shop {
+  return {
+    sections: [
+      { title: "Best sellers", source: "best", enabled: true, endsAt: null },
+      ...categories.slice(0, 4).map(category => ({
+        title: category.name.slice(0, 60),
+        source: "category:" + category.id,
+        enabled: true,
+        endsAt: null,
+      })),
+    ],
+    filters: [],
+    showCombos: true,
+    showBuyAgain: true,
+  };
+}
 
 export function shopShelves(
   home: HomePayload | null | undefined,
