@@ -37,7 +37,7 @@ export const AVAILABLE_COUPONS: CouponDef[] = [
   {
     code: "FIRST20",
     label: "20% OFF up to ₹40",
-    description: "20% instant discount on orders ₹149+",
+    description: "First order only · ₹149 minimum",
     minOrderPaise: 14900,
   },
   {
@@ -83,8 +83,7 @@ export function calculateBill(
     itemTotalPaise > 0 && itemTotalPaise < pricing.smallCartThresholdPaise
       ? pricing.smallCartFeePaise
       : 0;
-  const cashbackPaise =
-    hasOminoPass && itemTotalPaise > 0 ? Math.round(itemTotalPaise * 0.05) : 0;
+  const cashbackPaise = 0;
 
   let discountPaise = 0;
   let appliedCoupon: string | null = null;

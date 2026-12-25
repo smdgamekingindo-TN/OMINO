@@ -250,25 +250,7 @@ export default function OrdersPage() {
                 {err && <p className="text-xs font-semibold text-red-600">{err}</p>}
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#BCEAD0] bg-[#ECFDF3] p-4 shadow-xs">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0C831F]">
-                    OMINO Wallet
-                  </span>
-                  {user.hasOminoPass && (
-                    <span className="rounded-full bg-[#F8CB46] px-2 py-0.5 text-[10px] font-black text-[#14181F]">
-                      <Sparkles aria-hidden className="inline-block align-middle" size="1.1em" /> PASS ACTIVE
-                    </span>
-                  )}
-                </div>
-                <div className="tabular-nums text-2xl font-black text-[#14181F]">
-                  {formatInr(user.walletBalancePaise)}
-                </div>
-              </div>
-              <p className="text-xs text-zinc-500">Wallet top-ups are temporarily unavailable. Orders currently support Cash on Delivery.</p>
-            </div>
-
+            <p className="text-xs text-zinc-500">Cash on Delivery only. Wallet payments are paused.</p>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();

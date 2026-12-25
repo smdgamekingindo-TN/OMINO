@@ -1046,7 +1046,7 @@ export default function AdminApp() {
             ) : activeTab === "support" ? (
               <>
                 <Text style={styles.heading}>Support claims · {claims.filter(claim => claim.status === "open").length} open</Text>
-                <Text style={styles.sectionHint}>Approving a claim credits the customer’s wallet.</Text>
+                <Text style={styles.sectionHint}>Wallet refunds are paused. Keep pending refund requests open.</Text>
                 {claims.map(claim => (
                   <View key={claim.id} style={styles.productCard}>
                     <Text style={styles.orderTitle}>Order #{claim.orderId.slice(0, 8)} · {money(claim.amountPaise)}</Text>
@@ -1055,9 +1055,6 @@ export default function AdminApp() {
                     <Text selectable style={styles.muted}>Customer {claim.userId}</Text>
                     {claim.status === "open" && (
                       <View style={styles.actionRow}>
-                        <Pressable disabled={busy} onPress={() => resolveClaim(claim, "approved")} style={styles.action}>
-                          <Text style={styles.actionText}>Approve & credit wallet</Text>
-                        </Pressable>
                         <Pressable disabled={busy} onPress={() => resolveClaim(claim, "rejected")} style={styles.cancelAction}>
                           <Text style={styles.cancelText}>Reject claim</Text>
                         </Pressable>
@@ -1250,6 +1247,13 @@ export default function AdminApp() {
                 {!riders.length && !busy && <Text style={styles.muted}>No riders registered yet.</Text>}
               </>
             )}
+            <Pressable style={styles.secondary} onPress={async()=>{
+              try {
+                const r=await fetch(API_URL+"/admin/auth/logout-all",{method:"POST",headers:{Authorization:"Bearer "+token}});
+                if (!r.ok) throw Error();
+                await signOut();
+              } catch { setError("Could not revoke sessions. Please retry."); }
+            }}><Text style={styles.secondaryText}>Sign out all devices</Text></Pressable>
             <Pressable onPress={signOut} style={styles.secondary}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
           </>
         )}

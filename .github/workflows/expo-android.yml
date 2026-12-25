@@ -198,7 +198,7 @@ jobs:
           name: omino-admin-encrypted
           path: OMINO Admin.apk.gpg
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
   release:
     name: Publish public Android apps

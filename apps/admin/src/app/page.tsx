@@ -703,6 +703,12 @@ export default function AdminPage() {
             >
               Lock
             </button>
+            <button type="button" className="text-xs font-bold text-red-800" onClick={async()=>{
+              try {
+                await adminFetch("/admin/auth/logout-all",{method:"POST"});
+                await handleLogout();
+              } catch { notify("Could not revoke sessions. Please retry."); }
+            }}>Sign out all devices</button>
           </div>
         </div>
       </header>
@@ -1742,20 +1748,7 @@ export default function AdminPage() {
                     </span>
                     {claim.status === "open" && (
                       <>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await adminFetch(`/admin/claims/${claim.id}/resolve`, {
-                              method: "POST",
-                              body: JSON.stringify({ status: "approved" }),
-                            });
-                            notify("Claim approved & wallet refunded");
-                            loadOverview();
-                          }}
-                          className="rounded-xl bg-[#6554D9] px-3 py-1.5 text-xs font-extrabold text-white"
-                        >
-                          Approve & Refund
-                        </button>
+                        <span>Wallet refunds paused</span>
                         <button
                           type="button"
                           onClick={async () => {

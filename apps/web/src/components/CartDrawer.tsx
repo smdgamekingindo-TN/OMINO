@@ -35,7 +35,6 @@ export function CartDrawer({
     setCouponCode,
     tipPaise,
     setTipPaise,
-    subscribePass,
     setItemQty,
     clearCart,
     register,
@@ -258,12 +257,6 @@ export function CartDrawer({
         <div className="flex items-center justify-between border-b border-zinc-200 bg-white px-5 py-4">
           <div className="flex items-center gap-2">
             <h2 className="text-base font-extrabold text-[#1F1F1F]">My Cart</h2>
-            {user && (
-              <span className="rounded-full bg-[#ECFDF3] px-2 py-0.5 text-[10px] font-extrabold text-[#0C831F]">
-                {user.hasOminoPass ? <><Sparkles aria-hidden className="inline-block align-middle" size="1.1em" /> PASS · </> : ""}
-                {formatInr(user.walletBalancePaise)}
-              </span>
-            )}
           </div>
           <div className="flex items-center gap-2">
             {items.length > 0 && (
@@ -539,6 +532,7 @@ export function CartDrawer({
                   </div>
 
                   <div className="mt-2.5 space-y-1.5">
+                    {couponCode && !bill.couponCode && <button type="button" className="text-sm font-bold text-red-700" onClick={()=>setCouponCode(null)}>Coupon not eligible · Remove</button>}
                     {allCoupons.map((c) => {
                       const eligible = rawItemTotal >= c.minOrderPaise;
                       const applied = bill.couponCode === c.code;
@@ -691,39 +685,11 @@ export function CartDrawer({
                         </span>
                       </div>
                     )}
-                    {bill.cashbackPaise > 0 && (
-                      <div className="flex justify-between text-[#0C831F]">
-                        <span>OMINO Pass 5% cashback</span>
-                        <span className="font-extrabold">
-                          +{formatInr(bill.cashbackPaise)} to Wallet
-                        </span>
-                      </div>
-                    )}
                     <div className="flex justify-between border-t border-zinc-100 pt-2.5 text-sm font-extrabold text-[#1F1F1F]">
                       <span>Grand total</span>
                       <span>{formatInr(bill.grandTotalPaise)}</span>
                     </div>
                   </div>
-                </div>
-              )}
-
-              {user && !user.hasOminoPass && (
-                <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs">
-                  <div>
-                    <div className="font-extrabold text-amber-950">
-                      <Sparkles aria-hidden className="inline-block align-middle" size="1.1em" /> OMINO Pass · ₹99
-                    </div>
-                    <div className="text-[11px] text-amber-800">
-                      ₹0 delivery &amp; handling + 5% Wallet cashback
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => subscribePass().catch(() => undefined)}
-                    className="shrink-0 rounded-xl bg-amber-900 px-3 py-1.5 text-[11px] font-extrabold text-white"
-                  >
-                    Activate
-                  </button>
                 </div>
               )}
 

@@ -1,7 +1,7 @@
 import { createApiClient } from "@omino/shared";
 
 // Browser traffic uses the same-origin proxy. Static Android builds call the API directly.
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "/api";
+export const API_URL = process.env.NEXT_PUBLIC_CAPACITOR_BUILD !== "1" ? "/api" : process.env.NEXT_PUBLIC_API_URL || "/api";
 if (process.env.NODE_ENV === "production" && !/^(?:https:\/\/|\/(?![\/\\]))/i.test(API_URL)) {
   throw new Error("A secure or same-origin API URL is required");
 }
@@ -32,7 +32,15 @@ function safeSet(key: string, value: string | null) {
 }
 
 export const storage = {
-  getToken: () => safeGet(TOKEN_KEY),
+  getToken: () => {
+    const marker=safeGet(TOKEN_KEY);
+    if (API_URL === "/api" && marker && !marker.startsWith("web-")) {
+      safeSet(TOKEN_KEY,null);
+      safeSet(CART_ID_KEY,null);
+      return null;
+    }
+    return marker;
+  },
   setToken: (token: string | null) => safeSet(TOKEN_KEY, token),
   getCartId: () => safeGet(CART_ID_KEY),
   setCartId: (cartId: string | null) => safeSet(CART_ID_KEY, cartId),

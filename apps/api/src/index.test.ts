@@ -248,7 +248,7 @@ describe("pricing & status helpers", () => {
     const passBill = calculateBill(20000, null, 0, true);
     assert.equal(passBill.deliveryFeePaise, 0);
     assert.equal(passBill.handlingFeePaise, 0);
-    assert.equal(passBill.cashbackPaise, 1000);
+    assert.equal(passBill.cashbackPaise, 0);
     assert.equal(passBill.grandTotalPaise, 20000);
   });
 
@@ -724,6 +724,9 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({ amountPaise: 25000 }),
     });
     assert.equal(topupRes.status, 410);
+    assert.equal((await app.request("/pass/subscribe",{
+      method:"POST",headers:{Authorization:"Bearer "+session.token},
+    })).status,410);
 
     const checkoutHeaders = {
       "Content-Type": "application/json",
@@ -736,6 +739,14 @@ describe("OMINO API endpoints", () => {
     assert.equal(quoted.status, 200);
     const { bill: confirmed } = await quoted.json() as { bill: { grandTotalPaise: number } };
     assert.ok(confirmed.grandTotalPaise > 0);
+    for(const invalid of [{paymentMethod:"wallet"},{paymentMethod:"cod",gatewayPaymentId:"invalid"}]){
+      assert.equal((await app.request("/orders",{
+        method:"POST",headers:checkoutHeaders,body:JSON.stringify({addressId:address.id,...invalid})
+      })).status,400);
+    }
+    assert.equal((await app.request("/orders",{
+      method:"POST",headers:checkoutHeaders,body:JSON.stringify({addressId:address.id,paymentMethod:"cod",couponCode:"UNAVAILABLE"})
+    })).status,409);
     const staleOrder = await app.request("/orders", {
       method: "POST", headers: checkoutHeaders,
       body: JSON.stringify({ addressId: address.id, paymentMethod: "cod", expectedTotalPaise: confirmed.grandTotalPaise + 1 }),
@@ -968,6 +979,13 @@ describe("OMINO API endpoints", () => {
     };
     assert.ok(publicCoupons.coupons.some((c) => c.code === dynCode));
 
+    for(const [code,value,expected] of [["FIRST20",10,409],["BADPCT",101,400]] as const) {
+      const bad=await app.request("/admin/coupons",{
+        method:"POST",headers:{"Content-Type":"application/json","X-Admin-Key":"omino-admin-2026"},
+        body:JSON.stringify({code,label:"Test coupon",description:"Validation",discountType:"percent",discountValue:value}),
+      });
+      assert.equal(bad.status,expected);
+    }
     const delCouponRes = await app.request(
       `/admin/coupons/${createdCoupon.coupon.id}`,
       {
@@ -1002,11 +1020,13 @@ describe("OMINO API endpoints", () => {
         body: JSON.stringify({ status: "approved" }),
       },
     );
-    assert.equal(resolveClaimRes.status, 200);
-    const resolvedClaim = (await resolveClaimRes.json()) as {
-      claim: { status: string };
-    };
-    assert.equal(resolvedClaim.claim.status, "approved");
+    assert.equal(resolveClaimRes.status,409);
+    const closed = await app.request(`/admin/claims/${claim.id}/resolve`, {
+      method:"POST",headers:{"Content-Type":"application/json","X-Admin-Key":"omino-admin-2026"},
+      body:JSON.stringify({status:"rejected"}),
+    });
+    assert.equal(closed.status,200);
+    assert.equal((await closed.json()).claim.status,"rejected");
 
     const postReviewRes = await app.request(`/products/${product.id}/reviews`, {
       method: "POST",
@@ -1859,6 +1879,11 @@ describe("OMINO API endpoints", () => {
       })
       .returning();
 
+    const malformedLogin = await app.request("/admin/auth/login", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({email:{invalid:true},password:"invalid"}),
+    });
+    assert.equal(malformedLogin.status,400);
     const adminLoginRes = await app.request("/admin/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1958,6 +1983,11 @@ describe("OMINO API endpoints", () => {
     assert.equal(renewedAdminLogin.status, 200);
     const renewedAdminBody = await renewedAdminLogin.json() as { token: string };
 
+    const revokeAll = await app.request("/admin/auth/logout-all",{
+      method:"POST", headers:{Authorization:"Bearer "+renewedAdminBody.token},
+    });
+    assert.equal(revokeAll.status,200);
+    assert.equal((await app.request("/admin/auth/me",{headers:{Authorization:"Bearer "+renewedAdminBody.token}})).status,401);
     const adminLogout = await app.request("/admin/auth/logout", {
       method: "POST",
       headers: { Authorization: `Bearer ${renewedAdminBody.token}` },

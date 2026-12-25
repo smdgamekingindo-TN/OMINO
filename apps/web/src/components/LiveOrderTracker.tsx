@@ -426,7 +426,7 @@ export function LiveOrderTracker({
                   claimReason.trim(),
                   Math.max(100, Number(claimAmountRupees) * 100),
                 );
-                setClaimStatus("Claim submitted! Our team will review & credit your wallet.");
+                setClaimStatus("Claim submitted! Our team will review your request.");
                 setClaimOpen(false);
               } catch (err) {
                 setClaimStatus(
@@ -439,7 +439,7 @@ export function LiveOrderTracker({
             className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-white p-3 text-xs"
           >
             <div className="font-extrabold text-[#14181F]">
-              Request Instant Support / Wallet Refund
+              Request order support
             </div>
             <div className="grid gap-2 sm:grid-cols-3">
               <input

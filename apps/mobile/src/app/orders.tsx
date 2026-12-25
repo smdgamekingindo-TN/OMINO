@@ -51,7 +51,6 @@ export default function OrdersScreen() {
     orders,
     logout,
     updateProfile,
-    subscribePass,
     cancelOrder,
     reorder,
     refreshOrders,
@@ -85,7 +84,6 @@ export default function OrdersScreen() {
   const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
   const [orderActionBusy, setOrderActionBusy] = useState<Record<string, "cancel" | "reorder" | undefined>>({});
   const [orderActionErrors, setOrderActionErrors] = useState<Record<string, string>>({});
-  const [passBusy, setPassBusy] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [accountActionError, setAccountActionError] = useState<string | null>(null);
   const [ordersRefreshError, setOrdersRefreshError] = useState<string | null>(null);
@@ -117,19 +115,6 @@ export default function OrdersScreen() {
       clearInterval(timer);
     };
   }, [user, refreshOrders, hasTrackableOrders]);
-
-  async function handleSubscribePass() {
-    if (passBusy) return;
-    setPassBusy(true);
-    setAccountActionError(null);
-    try {
-      await subscribePass();
-    } catch (error) {
-      setAccountActionError(error instanceof Error ? error.message : "Could not activate OMINO Pass. Try again.");
-    } finally {
-      setPassBusy(false);
-    }
-  }
 
   async function handleSaveProfile() {
     const name = nameInput.trim();
@@ -340,29 +325,7 @@ export default function OrdersScreen() {
           </View>
         ) : (
           <>
-            <View style={styles.walletCard}>
-              <View>
-                <Text style={styles.etaBadge}>
-                  {user.hasOminoPass ? <>OMINO WALLET · <Icon name="Sparkles" size={12} /> PASS</> : "OMINO WALLET"}
-                </Text>
-                <Text style={styles.walletBalance}>
-                  {formatInr(user.walletBalancePaise)}
-                </Text>
-              </View>
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                {!user.hasOminoPass && (
-                  <Pressable
-                    onPress={handleSubscribePass}
-                    disabled={passBusy}
-                    style={[styles.btn, { backgroundColor: "#07391C", opacity: passBusy ? 0.55 : 1 }]}
-                  >
-                    <Text style={[styles.btnText, { color: "#14181F" }]}>
-                      {passBusy ? "Activating…" : "Pass ₹99"}
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-            </View>
+            <Text style={styles.subtitle}>Cash on Delivery only. Wallet payments are paused.</Text>
             <View style={styles.card}>
               <View style={styles.profileRow}>
                 <TextInput

@@ -96,9 +96,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$APP_DIR" = "apps/web" ]; then
+          if [ -d "$APP_DIR/src/app/api" ]; then
             # Server routes are hosted on Vercel, outside the Capacitor bundle.
             mv "$APP_DIR/src/app/api" "$RUNNER_TEMP/server-api"
+          fi
+          if [ "$APP_DIR" = "apps/web" ]; then
             mv "$APP_DIR/src/app/apps/download" "$RUNNER_TEMP/server-download"
           fi
           CONFIG="$APP_DIR/next.config.ts"
@@ -122,6 +124,7 @@ jobs:
       - name: Build static Next.js app
         env:
           CAPACITOR_BUILD: "1"
+          NEXT_PUBLIC_CAPACITOR_BUILD: "1"
           NEXT_PUBLIC_API_URL: https://omino-balancer.de.deplexo.com
           NEXT_PUBLIC_APP_DIRECTORY: https://omino-gamma.vercel.app
           NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}

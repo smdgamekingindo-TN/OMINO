@@ -223,7 +223,7 @@ export default function CartScreen() {
         addressId: selectedAddressId,
         paymentMethod: "cod",
         expectedTotalPaise: bill.grandTotalPaise,
-        couponCode: couponCode ?? undefined,
+        couponCode: bill.couponCode ?? undefined,
         tipPaise,
       });
       setCouponCode(null);
@@ -383,6 +383,7 @@ export default function CartScreen() {
             {bill && (
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Coupons &amp; Offers</Text>
+                {couponCode && !bill.couponCode && <Pressable onPress={()=>setCouponCode(null)}><Text style={styles.errText}>Coupon not eligible · Remove</Text></Pressable>}
                 {AVAILABLE_COUPONS.map((c) => {
                   const eligible = rawItemTotal >= c.minOrderPaise;
                   const applied = bill.couponCode === c.code;

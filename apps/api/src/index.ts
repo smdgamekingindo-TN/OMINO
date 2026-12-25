@@ -1,6 +1,6 @@
 import { shopRevisions } from "./db/schema";
 import { defaultShop, shopSchema, type Shop } from "@omino/shared";
-import { checkRateLimit } from "./lib/auth-limit";
+import { enforceLimits } from "./lib/request-limits";
 import { checkoutPricingEvents, pricingConfigHistory } from "./db/schema";
 import { hashPartnerPassword } from "./lib/crypto";
 import { z } from "zod";
@@ -211,6 +211,16 @@ app.use("*", (c, next) =>
     : generalBodyLimit(c, next),
 );
 
+app.use("*", async (c,next) => {
+  const origin=c.req.header("origin");
+  if (process.env.NODE_ENV==="production" && origin && !allowedOrigins.has(origin)
+      && !["GET","HEAD","OPTIONS"].includes(c.req.method)) {
+    return c.json({error:"Untrusted request origin"},403);
+  }
+  await enforceLimits(c.req);
+  return next();
+});
+
 const cartEndpoints = new Set([
   "/cart", "/cart/quote", "/orders", "/auth/login", "/auth/email/otp/verify", "/auth/otp/verify",
 ]);
@@ -221,7 +231,7 @@ app.use("*", async (c, next) => {
     ? header.slice(7).trim()
     : null;
   let user: User | null = null;
-  if (token) {
+  if (token && token.length <= 128) {
     const [session] = await db
       .select({
         userId: users.id,
@@ -233,7 +243,7 @@ app.use("*", async (c, next) => {
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(and(eq(sessions.tokenHash, hashValue(token)), gte(sessions.expiresAt, new Date())))
+      .where(and(eq(sessions.tokenHash, hashValue(token)), gte(sessions.expiresAt, new Date()), gte(sessions.createdAt, new Date(Date.now()-7*86400000))))
       .limit(1);
     if (session) {
       user = {
@@ -450,6 +460,7 @@ app.onError((error, c) => {
       error: details.length ? `Invalid request: ${details.join("; ")}` : "Invalid request",
     }, 400);
   }
+  if ("status" in error && error.status === 429) c.header("Retry-After","60");
   const status = "status" in error && typeof error.status === "number" ? error.status : 500;
   if (status >= 500) {
     console.error("[api] Request failed", {
@@ -470,7 +481,6 @@ app.get("/health", (c) => c.json({ ok: true }));
 app.post("/auth/migrate/email/request", async (c) => {
   const current = requireUser(c.get("user"));
   const body = legacyEmailMigrationRequestSchema.parse(await c.req.json());
-  await checkRateLimit(`legacy-email-migration:${current.id}`, 3, 15 * 60_000);
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
   if (existing && existing.id !== current.id) return c.json({ error: "This email is already linked to another account" }, 409);
   const code = randomOtp();
@@ -489,7 +499,6 @@ app.post("/auth/migrate/email/request", async (c) => {
 
 app.post("/auth/migrate/email/verify", async (c) => {
   const current = requireUser(c.get("user"));
-  await checkRateLimit(`legacy-email-migration-verify:${current.id}`, 10, 15 * 60_000);
   const body = legacyEmailMigrationVerifySchema.parse(await c.req.json());
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
   if (existing && existing.id !== current.id) return c.json({ error: "This email is already linked to another account" }, 409);
@@ -520,8 +529,6 @@ app.post("/auth/migrate/email/verify", async (c) => {
 });
 
 app.post("/auth/register", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  await checkRateLimit(`auth-register:${ip}`, 5, 60_000);
   const body = registerSchema.parse(await c.req.json());
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
   if (existing) return c.json({ error: "An account with this email already exists" }, 409);
@@ -556,7 +563,6 @@ app.post("/auth/register", async (c) => {
 
 app.post("/auth/email/otp/request", async (c) => {
   const body = emailOtpRequestSchema.parse(await c.req.json());
-  await checkRateLimit(`email-otp:${body.email}`, 3, 15 * 60_000);
   const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
   if (!user || user.emailVerifiedAt) return c.json({ ok: true });
   const code = randomOtp();
@@ -574,8 +580,6 @@ app.post("/auth/email/otp/request", async (c) => {
 });
 
 app.post("/auth/email/otp/verify", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  await checkRateLimit(`email-verify:${ip}`, 10, 60_000);
   const body = emailOtpVerifySchema.parse(await c.req.json());
   const [challenge] = await db.select().from(emailChallenges)
     .where(and(eq(emailChallenges.email, body.email), eq(emailChallenges.codeHash, hashValue(body.code))))
@@ -595,7 +599,7 @@ app.post("/auth/email/otp/verify", async (c) => {
   await db.insert(sessions).values({
     userId: user.id,
     tokenHash: hashValue(token),
-    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60_000),
   });
   const guestCartId = body.cartId ?? c.get("cartId");
   const userCartId = await ensureCart(null, user.id);
@@ -610,7 +614,6 @@ app.post("/auth/email/otp/verify", async (c) => {
 
 app.post("/auth/login", async (c) => {
   const body = loginSchema.parse(await c.req.json());
-  await checkRateLimit(`login:${body.email}`, 8, 15 * 60_000);
   const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
   if (!user || !user.passwordHash || !user.emailVerifiedAt || !verifyPassword(body.password, user.passwordHash)) {
     return c.json({ error: "Invalid email or password" }, 401);
@@ -619,7 +622,7 @@ app.post("/auth/login", async (c) => {
   await db.insert(sessions).values({
     userId: user.id,
     tokenHash: hashValue(token),
-    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60_000),
   });
   const guestCartId = body.cartId ?? c.get("cartId");
   const userCartId = await ensureCart(null, user.id);
@@ -634,7 +637,6 @@ app.post("/auth/login", async (c) => {
 
 app.post("/auth/password/forgot", async (c) => {
   const body = forgotPasswordSchema.parse(await c.req.json());
-  await checkRateLimit(`password-forgot:${body.email}`, 3, 15 * 60_000);
   const baseUrl = process.env.WEB_APP_URL?.trim();
   if (!baseUrl) return c.json({ error: "Password reset is temporarily unavailable" }, 503);
   const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
@@ -1008,11 +1010,8 @@ app.post("/admin/payments/refunds/:refundId/reconcile", async (c) => {
 });
 
 app.post("/auth/otp/request", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  await checkRateLimit(`otp-req:${ip}`, 5, 60_000);
   const body = legacyPhoneOtpRequestSchema.parse(await c.req.json());
   const phone = normalizeIndianPhone(body.phone);
-  await checkRateLimit(`otp-req-phone:${phone}`, 3, 5 * 60_000);
   const code = randomOtp();
   await db.insert(otpChallenges).values({
     phone,
@@ -1032,10 +1031,7 @@ app.post("/auth/otp/request", async (c) => {
 });
 
 app.post("/auth/otp/verify", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  await checkRateLimit(`otp-ver:${ip}`, 10, 60_000);
   const body = legacyPhoneOtpVerifySchema.parse(await c.req.json());
-  await checkRateLimit(`otp-ver-phone:${normalizeIndianPhone(body.phone)}`, 5, 5 * 60_000);
   const [challenge] = await db
     .select()
     .from(otpChallenges)
@@ -1066,7 +1062,7 @@ app.post("/auth/otp/verify", async (c) => {
   await db.insert(sessions).values({
     userId: user.id,
     tokenHash: hashValue(token),
-    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60_000),
   });
 
   const guestCartId = body.cartId ?? c.get("cartId");
@@ -1135,45 +1131,12 @@ app.patch("/me", async (c) => {
 
 app.post("/wallet/topup", async (c) => {
   requireUser(c.get("user"));
-  return c.json({ error: "Wallet top-ups must use a verified Razorpay payment" }, 410);
+  return c.json({ error: "Wallet funding is paused. Cash on Delivery only." }, 410);
 });
 
-app.post("/pass/subscribe", async (c) => {
-  const user = requireUser(c.get("user"));
-  if (user.hasOminoPass) return c.json({ user });
-
-  const PASS_PRICE_PAISE = 9900;
-  const updated = await db
-    .update(users)
-    .set({
-      hasOminoPass: true,
-      walletBalancePaise: sql`${users.walletBalancePaise} - ${PASS_PRICE_PAISE}`,
-    })
-    .where(
-      and(
-        eq(users.id, user.id),
-        gte(users.walletBalancePaise, PASS_PRICE_PAISE),
-      ),
-    )
-    .returning();
-
-  if (!updated.length) {
-    return c.json(
-      { error: "Need ₹99 in OMINO Wallet to activate OMINO Pass" },
-      409,
-    );
-  }
-  const u = updated[0];
-  return c.json({
-    user: {
-      id: u.id,
-      phone: u.phone ?? "",
-      email: u.email,
-      name: u.name,
-      walletBalancePaise: u.walletBalancePaise,
-      hasOminoPass: u.hasOminoPass,
-    },
-  });
+app.post("/pass/subscribe", (c) => {
+  requireUser(c.get("user"));
+  return c.json({error:"Wallet payments and new Pass subscriptions are paused."},410);
 });
 
 app.get("/art/:file", async (c) => {
@@ -1481,7 +1444,7 @@ app.delete("/addresses/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null | undefined, tipPaise: number, hasOminoPass: boolean, pricing?: Parameters<typeof calculateBill>[4]) {
+async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null | undefined, tipPaise: number, hasOminoPass: boolean, pricing?: Parameters<typeof calculateBill>[4], executor: Pick<typeof db,"select"> = db) {
   let bill = calculateBill(
     itemTotalPaise,
     couponCode,
@@ -1490,9 +1453,9 @@ async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null 
     pricing,
   );
 
-  if (couponCode && !bill.couponCode) {
+  if (itemTotalPaise > 0 && couponCode && !bill.couponCode && !["FIRST20","OMINO50","FREEDEL"].includes(couponCode.trim().toUpperCase())) {
     const normalizedCode = couponCode.trim().toUpperCase();
-    const [dynCoupon] = await db
+    const [dynCoupon] = await executor
       .select()
       .from(coupons)
       .where(and(eq(coupons.code, normalizedCode), eq(coupons.isActive, true)))
@@ -1517,6 +1480,7 @@ async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null 
       } else if (dynCoupon.discountType === "free_delivery") {
         deliveryFee = 0;
       }
+      extraDiscount = Math.min(itemTotalPaise,Math.max(0,extraDiscount));
       const grandTotalPaise = Math.max(
         0,
         base.itemTotalPaise +
@@ -1544,14 +1508,20 @@ app.post("/cart/quote", async (c) => {
     tipPaise: z.number().int().min(0).max(100000).default(0),
   }).parse(await c.req.json());
   const cart = await readCart(c.get("cartId"));
-  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, input.couponCode, input.tipPaise, Boolean(c.get("user")?.hasOminoPass), cart.bill.pricing);
+  let code = input.couponCode;
+  const customer = c.get("user");
+  if (customer && code?.trim().toUpperCase() === "FIRST20") {
+    const [prior] = await db.select({id:orders.id}).from(orders).where(eq(orders.userId,customer.id)).limit(1);
+    if (prior) code = null;
+  }
+  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, code, input.tipPaise, Boolean(c.get("user")?.hasOminoPass), cart.bill.pricing);
   return c.json({ bill: { ...bill, pricing: cart.bill.pricing } });
 });
 
 app.post("/orders", async (c) => {
   const user = requireUser(c.get("user"));
   const body = placeOrderSchema.parse(await c.req.json());
-  if (body.paymentMethod !== "cod") {
+  if (body.paymentMethod !== "cod" || body.gatewayOrderId || body.gatewayPaymentId || body.gatewaySignature) {
     return c.json({ error: "Only Cash on Delivery is available right now." }, 400);
   }
   const [address] = await db
@@ -1572,6 +1542,7 @@ app.post("/orders", async (c) => {
   if (!cart.items.length) return c.json({ error: "Cart is empty" }, 400);
 
   const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass, cart.bill.pricing);
+  if (body.couponCode && !bill.couponCode) return c.json({error:"Coupon unavailable or minimum not met. Remove it and try again."},409);
   if (body.expectedTotalPaise !== undefined && body.expectedTotalPaise !== bill.grandTotalPaise) {
     return c.json({ error: "Your total changed. Review the updated bill before placing your order." }, 409);
   }
@@ -1596,13 +1567,20 @@ app.post("/orders", async (c) => {
     }
 
 
-    if (bill.cashbackPaise > 0) {
-      await tx
-        .update(users)
-        .set({
-          walletBalancePaise: sql`${users.walletBalancePaise} + ${bill.cashbackPaise}`,
-        })
-        .where(eq(users.id, user.id));
+    // All checkouts for this customer serialize eligibility, even with different carts.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"first-order:" + user.id}))`);
+    if (bill.couponCode === "FIRST20") {
+      const [previous] = await tx.select({id:orders.id}).from(orders).where(eq(orders.userId,user.id)).limit(1);
+      if (previous) throw Object.assign(new Error("FIRST20 is for your first order only."),{status:409});
+    }
+    if (bill.couponCode && !["FIRST20","OMINO50","FREEDEL"].includes(bill.couponCode)) {
+      const [active] = await tx.select().from(coupons)
+        .where(and(eq(coupons.code,bill.couponCode),eq(coupons.isActive,true))).for("share");
+      if (!active || lockedCart.bill.itemTotalPaise < active.minOrderPaise)
+        throw Object.assign(new Error("Coupon changed. Refresh checkout."),{status:409});
+      const verified = await quoteOrderBill(lockedCart.bill.itemTotalPaise,body.couponCode,body.tipPaise??0,user.hasOminoPass,lockedCart.bill.pricing,tx);
+      if (verified.grandTotalPaise !== bill.grandTotalPaise || verified.couponCode !== bill.couponCode)
+        throw Object.assign(new Error("Coupon changed. Refresh checkout."),{status:409});
     }
 
     const [order] = await tx
@@ -1916,7 +1894,7 @@ async function requireAdmin(c: { req: { header: (name: string) => string | undef
         })
         .from(adminSessions)
         .innerJoin(adminAccounts, eq(adminSessions.adminId, adminAccounts.id))
-        .where(eq(adminSessions.tokenHash, hashValue(token)))
+        .where(and(eq(adminSessions.tokenHash, hashValue(token)), gte(adminSessions.createdAt, new Date(Date.now() - 8 * 3600000))))
         .limit(1);
 
       if (sess && sess.isActive && sess.expiresAt.getTime() > Date.now()) {
@@ -1930,11 +1908,10 @@ async function requireAdmin(c: { req: { header: (name: string) => string | undef
     }
   }
 
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV !== "test") {
     throw Object.assign(new Error("Admin session required"), { status: 401 });
   }
-  const expected = process.env.ADMIN_KEY ?? (process.env.NODE_ENV === "test" ? "omino-admin-2026" : "");
-  if (!expected) throw Object.assign(new Error("Admin session required"), { status: 401 });
+  const expected = process.env.ADMIN_KEY ?? "omino-admin-2026";
   const provided = c.req.header("x-admin-key");
   if (!safeKeyMatch(provided, expected)) {
     throw Object.assign(new Error("Unauthorized admin access"), { status: 401 });
@@ -1943,11 +1920,8 @@ async function requireAdmin(c: { req: { header: (name: string) => string | undef
 }
 
 app.post("/admin/auth/login", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  await checkRateLimit(`admin-login:${ip}`, 8, 60_000);
   const body = adminLoginSchema.parse(await c.req.json());
   const email = body.email.trim().toLowerCase();
-  await checkRateLimit(`admin-login-email:${email}`, 5, 15 * 60_000);
   const [account] = await db
     .select()
     .from(adminAccounts)
@@ -1962,7 +1936,7 @@ app.post("/admin/auth/login", async (c) => {
   await db.insert(adminSessions).values({
     adminId: account.id,
     tokenHash: hashValue(token),
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60_000),
+    expiresAt: new Date(Date.now() + 8 * 60 * 60_000),
   });
 
   return c.json({
@@ -1974,6 +1948,16 @@ app.post("/admin/auth/login", async (c) => {
       role: account.role,
     },
   });
+});
+
+app.post("/admin/auth/logout-all", async c => {
+  const account=await requireAdmin(c);
+  if (!account) return c.json({error:"Admin session required"},401);
+  await db.transaction(async tx=>{
+    await tx.delete(adminSessions).where(eq(adminSessions.adminId,account.id));
+    await tx.delete(fcmDevices).where(and(eq(fcmDevices.actorType,"admin"),eq(fcmDevices.actorId,account.id)));
+  });
+  return c.json({ok:true});
 });
 
 app.post("/admin/auth/logout", async (c) => {
@@ -2027,8 +2011,6 @@ app.get("/admin/orders", async (c) => {
 });
 
 app.post("/partner-applications", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  await checkRateLimit(`partner-apply:${ip}`, 8, 10 * 60_000);
   const input = partnerApplicationSchema.parse(await c.req.json());
   const table = input.role === "merchant" ? merchants : riders;
   const [account] = await db.select({ id: table.id }).from(table)
@@ -2618,7 +2600,7 @@ async function requireMerchant(c: { req: { header: (name: string) => string | un
     })
     .from(merchantSessions)
     .innerJoin(merchants, eq(merchantSessions.merchantId, merchants.id))
-    .where(eq(merchantSessions.tokenHash, hashValue(token)))
+    .where(and(eq(merchantSessions.tokenHash, hashValue(token)), gte(merchantSessions.createdAt, new Date(Date.now() - 24 * 3600000))))
     .limit(1);
   if (!session || !session.isActive || session.expiresAt.getTime() <= Date.now()) {
     throw Object.assign(new Error("Merchant session expired. Please log in again."), { status: 401 });
@@ -2637,7 +2619,6 @@ for (const role of ["merchant", "rider"] as const) {
   const table = role === "merchant" ? merchants : riders;
   app.post(`/${role}/auth/password/forgot`, async (c) => {
     const { email } = partnerResetEmailSchema.parse(await c.req.json());
-    await checkRateLimit(`partner-reset:${role}:${email}`, 3, 15 * 60_000);
     const [account] = await db.select({ id: table.id }).from(table)
       .where(and(eq(table.email, email), eq(table.isActive, true))).limit(1);
     if (account) {
@@ -2661,7 +2642,6 @@ for (const role of ["merchant", "rider"] as const) {
   });
   app.post(`/${role}/auth/password/reset`, async (c) => {
     const { email, code, password } = partnerResetCodeSchema.parse(await c.req.json());
-    await checkRateLimit(`partner-reset-verify:${role}:${email}`, 10, 15 * 60_000);
     const challengeEmail = `reset:${role}:${email}`;
     const [consumed] = await db.update(emailChallenges).set({ consumedAt: new Date() })
       .where(and(eq(emailChallenges.email, challengeEmail), eq(emailChallenges.codeHash, hashValue(code)),
@@ -2678,10 +2658,7 @@ for (const role of ["merchant", "rider"] as const) {
 }
 
 app.post("/merchant/auth/login", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  await checkRateLimit(`merchant-login:${ip}`, 10, 60_000);
   const body = merchantLoginSchema.parse(await c.req.json().catch(() => ({})));
-  await checkRateLimit("merchant-login-account:" + hashValue(body.email.trim().toLowerCase()), 8, 15 * 60_000);
   const [merchant] = await db.select().from(merchants).where(eq(merchants.email, body.email)).limit(1);
   if (!merchant || !merchant.isActive || !merchant.passwordHash ||
       !(await verifyPassword(body.password, merchant.passwordHash))) {
@@ -2691,7 +2668,7 @@ app.post("/merchant/auth/login", async (c) => {
   await db.insert(merchantSessions).values({
     merchantId: merchant.id,
     tokenHash: hashValue(token),
-    expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000),
+    expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
   });
   return c.json({
     token,
@@ -2885,7 +2862,7 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
     })
     .from(riderSessions)
     .innerJoin(riders, eq(riderSessions.riderId, riders.id))
-    .where(eq(riderSessions.tokenHash, hashValue(token)))
+    .where(and(eq(riderSessions.tokenHash, hashValue(token)), gte(riderSessions.createdAt, new Date(Date.now() - 24 * 3600000))))
     .limit(1);
   if (!session || !session.isActive || session.expiresAt.getTime() <= Date.now()) {
     throw Object.assign(new Error("Rider session expired. Please log in again."), { status: 401 });
@@ -3031,14 +3008,11 @@ app.delete("/rider/push-subscriptions", async (c) => {
 });
 
 app.post("/rider/auth/login", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  await checkRateLimit(`rider-login:${ip}`, 10, 60_000);
   const body = riderLoginSchema.parse(await c.req.json().catch(() => ({})));
-  await checkRateLimit("rider-login-account:" + hashValue(body.email.trim().toLowerCase()), 8, 15 * 60_000);
   const [rider] = await db.select().from(riders).where(eq(riders.email, body.email)).limit(1);
   if (!rider || !rider.isActive || !rider.passwordHash || !(await verifyPassword(body.password, rider.passwordHash))) return c.json({ error: "Invalid email or password" }, 401);
   const token = randomToken();
-  await db.insert(riderSessions).values({ riderId: rider.id, tokenHash: hashValue(token), expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000) });
+  await db.insert(riderSessions).values({ riderId: rider.id, tokenHash: hashValue(token), expiresAt: new Date(Date.now() + 24 * 60 * 60_000) });
   return c.json({ token, rider: { id: rider.id, name: rider.name, email: rider.email, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode, isOnline: rider.isOnline } });
 });
 app.patch("/rider/availability", async (c) => {
@@ -3298,6 +3272,8 @@ app.post("/admin/coupons", async (c) => {
   await requireAdmin(c);
   const body = adminCouponInputSchema.parse(await c.req.json());
   const code = body.code.toUpperCase();
+  if (["FIRST20","OMINO50","FREEDEL"].includes(code)) return c.json({error:"Reserved coupon code"},409);
+  if (body.discountType==="percent" && body.discountValue>100) return c.json({error:"Discount cannot exceed 100%"},400);
   const [created] = await db
     .insert(coupons)
     .values({
@@ -3380,8 +3356,8 @@ app.post("/orders/:id/claim", async (c) => {
 app.post("/admin/claims/:id/resolve", async (c) => {
   await requireAdmin(c);
   const claimId = resourceId.parse(c.req.param("id"));
-  const payload = await c.req.json();
-  const status = payload.status === "rejected" ? "rejected" : "approved";
+  const {status} = z.object({status:z.enum(["approved","rejected"])}).parse(await c.req.json());
+  if (status === "approved") return c.json({error:"Wallet refunds are paused. This claim remains open."},409);
 
   const [existing] = await db
     .select()
@@ -3393,36 +3369,12 @@ app.post("/admin/claims/:id/resolve", async (c) => {
     return c.json({ error: "Claim already resolved" }, 409);
   }
 
-  const updated = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(supportClaims)
-      .set({ status })
-      .where(eq(supportClaims.id, existing.id))
-      .returning();
-
-    if (status === "approved" && existing.amountPaise > 0) {
-      await tx
-        .update(users)
-        .set({
-          walletBalancePaise: sql`${users.walletBalancePaise} + ${existing.amountPaise}`,
-        })
-        .where(eq(users.id, existing.userId));
-    }
-    return row;
-  });
-
+  const [updated] = await db.update(supportClaims).set({status})
+    .where(and(eq(supportClaims.id,existing.id),eq(supportClaims.status,"open"))).returning();
+  if (!updated) return c.json({error:"Claim already resolved"},409);
   await pushNotificationSafely({
-    userId: existing.userId,
-    title:
-      status === "approved"
-        ? "Refund Credited to Wallet"
-        : "Support Claim Update",
-    body:
-      status === "approved"
-        ? `₹${Math.round(existing.amountPaise / 100)} refunded to your OMINO Wallet for order #${existing.orderId.slice(0, 8)}.`
-        : `Your support claim for order #${existing.orderId.slice(0, 8)} was reviewed and closed.`,
-    type: "wallet",
-    orderId: existing.orderId,
+    userId:existing.userId, title:"Support Claim Update",
+    body:"Your support claim was reviewed and closed.", type:"order",orderId:existing.orderId,
   });
 
   return c.json({
