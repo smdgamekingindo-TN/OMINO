@@ -48,7 +48,7 @@ async function loadGoogleMaps() {
         document.head.appendChild(script);
       });
       return window.google!.maps;
-    })();
+    })().catch((error) => { mapsLoader = null; throw error; });
   }
   return mapsLoader;
 }
@@ -68,6 +68,7 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
     if (!mapElement.current || (!origin && !destination && !destinationAddress.trim())) return;
     let cancelled = false;
     setRouteInfo(null);
+    setError(null);
     let map: any;
     let originMarker: any;
     let destinationMarker: any;
@@ -115,6 +116,7 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
               directionsRenderer.setDirections(result);
               const leg = result.routes?.[0]?.legs?.[0];
               if (leg?.duration?.text && leg?.distance?.text) setRouteInfo(`${leg.duration.text} · ${leg.distance.text} by road`);
+              setError(null);
             }
             else {
               const bounds = new maps.LatLngBounds();
@@ -138,7 +140,7 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
         if (origin) {
           originMarker = new maps.Marker({
             map, position: origin, title: live ? "Delivery rider" : "OMINO store",
-            label: { text: live ? "R" : "S", color: "white", fontWeight: "bold" }, zIndex: 2,
+            icon: mapIcon(maps, live ? "rider" : "store"), zIndex: 2,
           });
           map.setCenter(origin);
           map.setZoom(15);
