@@ -1,4 +1,5 @@
 "use client";
+import { ShopEditor } from "@/components/ShopEditor";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
@@ -37,6 +38,7 @@ type AdminTab =
   | "coupons"
   | "claims"
   | "notifications"
+  | "shop"
   | "banners"
   | "refunds";
 
@@ -755,6 +757,7 @@ export default function AdminPage() {
               { id: "coupons", label: `Coupons (${data?.coupons?.length ?? 0})` },
               { id: "claims", label: `Claims (${data?.claims?.filter((c) => c.status === "open").length ?? 0})` },
               { id: "notifications", label: "Broadcasts" },
+              { id: "shop", label: "Shop homepage" },
               { id: "banners", label: `Banners (${data?.banners.length ?? 0})` },
               { id: "refunds", label: `Refunds (${refunds.length})` },
             ] as const).map((item) => <button key={item.id} type="button" onClick={() => { setTab(item.id); setNavOpen(false); }} className={`rounded-xl px-3 py-3 text-left text-xs font-extrabold transition ${tab === item.id ? "bg-[#6554D9] text-white shadow-xs" : "border border-[#E8E5F2] bg-white text-[#706D83] hover:bg-[#F8F7FF]"}`}>{item.label}</button>)}
@@ -1409,6 +1412,8 @@ export default function AdminPage() {
               </button>
             </form>
           </section>
+        ) : tab === "shop" ? (
+          <ShopEditor token={adminToken} />
         ) : tab === "banners" ? (
           <section className="space-y-4">
             <form

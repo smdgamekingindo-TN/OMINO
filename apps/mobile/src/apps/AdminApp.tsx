@@ -1,3 +1,4 @@
+import { ShopEditor } from "@/components/ShopEditor";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Animated from "react-native-reanimated";
 import { enterPanel, LoadingMark } from "@/components/Motion";
@@ -64,7 +65,7 @@ type AdminPurchaseOrder = { id: string; supplierId: string; supplierName: string
 type ProcurementData = { suppliers: AdminSupplier[]; purchaseOrders: AdminPurchaseOrder[] };
 type ForecastProduct = { productId: string; name: string; stock: number; soldLast30Days: number; averageDailySales: number; daysRemaining: number | null; recommendedReorder: number; status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy" };
 type InventoryForecast = { lookbackDays: number; targetCoverDays: number; generatedAt: string; products: ForecastProduct[]; summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number } };
-type AdminTab = "pricing" | "overview" | "applications" | "merchants" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons" | "refunds";
+type AdminTab = "shop" | "pricing" | "overview" | "applications" | "merchants" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons" | "refunds";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -835,7 +836,7 @@ export default function AdminApp() {
               <Pressable accessibilityRole="button" onPress={refresh} disabled={busy}><Text style={styles.link}>Refresh</Text></Pressable>
             </View>
             {menuOpen && <View style={styles.menuPanel}>
-              {([{ title: "Operations", items: [["overview", "Overview"], ["orders", "Orders"], ["products", "Products"], ["areas", "Service areas"]] }, { title: "Partners", items: [["applications", "Approvals"], ["merchants", "Merchants"], ["riders", "Riders"]] }, { title: "Finance", items: [["pricing", "Pricing & charges"]] }, { title: "Growth & support", items: [["coupons", "Coupons"], ["banners", "Banners"], ["announcements", "Announcements"], ["support", "Support"], ["refunds", "Refunds"]] }] as { title: string; items: [AdminTab, string][] }[]).map(group => <View key={group.title} style={{ gap: 8 }}>
+              {([{ title: "Operations", items: [["overview", "Overview"], ["orders", "Orders"], ["products", "Products"], ["areas", "Service areas"]] }, { title: "Partners", items: [["applications", "Approvals"], ["merchants", "Merchants"], ["riders", "Riders"]] }, { title: "Finance", items: [["pricing", "Pricing & charges"]] }, { title: "Growth & support", items: [["coupons", "Coupons"], ["shop", "Shop homepage"], ["banners", "Banners"], ["announcements", "Announcements"], ["support", "Support"], ["refunds", "Refunds"]] }] as { title: string; items: [AdminTab, string][] }[]).map(group => <View key={group.title} style={{ gap: 8 }}>
                 <Text style={styles.menuHeading}>{group.title}</Text>
                 <View style={styles.grid}>{group.items.map(([id, label]) => <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: activeTab === id }} onPress={() => void openTab(id)} style={[styles.menuItem, activeTab === id && styles.tabActive]}><Text style={[styles.tabText, activeTab === id && styles.tabTextActive]}>{label}{id === "applications" ? " (" + (overview?.applications?.length ?? 0) + ")" : ""}</Text></Pressable>)}</View>
               </View>)}
@@ -1108,6 +1109,8 @@ export default function AdminApp() {
                 })}
                 {!visibleRefunds.length && !busy && !error && <Text style={styles.muted}>{query ? "No matching payments." : "No payments in the refund ledger."}</Text>}
               </>
+            ) : activeTab === "shop" ? (
+              <ShopEditor token={token ?? ""} />
             ) : activeTab === "banners" ? (
               <>
                 <Text style={styles.sectionHint}>Manage homepage banners shown to customers.</Text>

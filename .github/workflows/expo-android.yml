@@ -73,7 +73,7 @@ jobs:
 
             config_file="$RUNNER_TEMP/omino-config-$variant.json"
             echo "::group::Validate $variant Expo configuration"
-            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-api-prod.onrender.com" \
+            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-balancer.de.deplexo.com" \
               pnpm --filter @omino/mobile exec expo config --type public --json > "$config_file"
 
             node -e '
@@ -84,7 +84,7 @@ jobs:
               if (config.slug !== "omino-client") errors.push("EAS slug mismatch: " + config.slug);
               if (config.android?.package !== expectedPackage) errors.push("Android package mismatch: " + config.android?.package);
               if (config.extra?.ominoAppVariant !== variant) errors.push("variant mismatch: " + config.extra?.ominoAppVariant);
-              if (config.extra?.apiUrl !== "https://omino-api-prod.onrender.com") errors.push("production API URL mismatch");
+              if (config.extra?.apiUrl !== "https://omino-balancer.de.deplexo.com") errors.push("production API URL mismatch");
               if (!config.android?.googleServicesFile) errors.push("Firebase googleServicesFile is missing");
               if (errors.length) { console.error(errors.join("\\n")); process.exit(1); }
               console.log("Expo config OK:", variant, config.android.package);
@@ -92,7 +92,7 @@ jobs:
             echo "::endgroup::"
 
             echo "::group::Bundle Android JavaScript for $variant"
-            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-api-prod.onrender.com" \
+            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-balancer.de.deplexo.com" \
               pnpm --filter @omino/mobile exec expo export --platform android --output-dir "$RUNNER_TEMP/omino-export-$variant"
             echo "::endgroup::"
           done

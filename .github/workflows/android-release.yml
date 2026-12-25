@@ -39,7 +39,7 @@ jobs:
       APP_PACKAGE: "@omino/${{ matrix.app }}"
       APP_ID: ${{ matrix.app_id }}
       APP_NAME: ${{ matrix.app_name }}
-      API_URL: ${{ secrets.OMINO_API_URL }}
+      API_URL: https://omino-balancer.de.deplexo.com
       GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -122,7 +122,7 @@ jobs:
       - name: Build static Next.js app
         env:
           CAPACITOR_BUILD: "1"
-          NEXT_PUBLIC_API_URL: ${{ secrets.OMINO_API_URL || 'https://omino-api-prod.onrender.com' }}
+          NEXT_PUBLIC_API_URL: https://omino-balancer.de.deplexo.com
           NEXT_PUBLIC_APP_DIRECTORY: https://omino-gamma.vercel.app
           NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
         run: |

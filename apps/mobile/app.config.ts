@@ -11,7 +11,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const requested = process.env.OMINO_APP_VARIANT ?? "client";
   if (!(requested in variants)) throw new Error(`Unsupported OMINO_APP_VARIANT: ${requested}`);
   const variant = variants[requested as keyof typeof variants];
-  let apiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://omino-api-prod.onrender.com";
+  let apiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://omino-balancer.de.deplexo.com";
   while (apiUrl.endsWith("/")) apiUrl = apiUrl.slice(0, -1);
   if (!apiUrl.startsWith("https://")) {
     throw new Error("OMINO release builds must use the deployed HTTPS API.");

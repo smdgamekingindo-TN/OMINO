@@ -538,3 +538,10 @@ export const authRateLimits = pgTable("auth_rate_limits", {
   hits: timestamp("hits", { withTimezone: true }).array().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 }, table => [index("auth_rate_limits_expiry_idx").on(table.expiresAt)]);
+
+export const shopRevisions = pgTable("shop_revisions", {
+  id: serial("id").primaryKey(),
+  configuration: text("configuration").notNull(),
+  changedBy: text("changed_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

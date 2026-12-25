@@ -1,3 +1,5 @@
+import { shopRevisions } from "./db/schema";
+import { defaultShop, shopSchema, type Shop } from "@omino/shared";
 import { checkRateLimit } from "./lib/auth-limit";
 import { checkoutPricingEvents, pricingConfigHistory } from "./db/schema";
 import { hashPartnerPassword } from "./lib/crypto";
@@ -1230,14 +1232,66 @@ app.get("/serviceability", async (c) => {
   });
 });
 
+async function shopSettings() {
+  const [last] = await db.select().from(shopRevisions).orderBy(desc(shopRevisions.id)).limit(1);
+  return { revision: last?.id ?? 0, shop: last ? shopSchema.parse(JSON.parse(last.configuration)) : defaultShop };
+}
+
+function shopSources(categories: Awaited<ReturnType<typeof categoryTree>>) {
+  return [{id:"best",name:"Best sellers"}, {id:"offers",name:"Products marked as deals"},
+    ...categories.flatMap(c => [c,...(c.children ?? [])]).map(c =>
+      ({id:"category:" + c.slug, name:c.name}))];
+}
+
+app.get("/admin/shop", async c => {
+  await requireAdmin(c);
+  return c.json({...await shopSettings(), sources:shopSources(await categoryTree())});
+});
+
+app.put("/admin/shop", async c => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({error:"Sign in as an admin to publish."},403);
+  const {revision,shop} = z.object({revision:z.number().int().nonnegative(),shop:shopSchema}).parse(await c.req.json());
+  const sources = shopSources(await categoryTree());
+  if (shop.sections.some(row => !sources.some(s => s.id === row.source)))
+    return c.json({error:"A product group is unavailable. Choose another group."},400);
+  const saved = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('omino.shop'))`);
+    const [last] = await tx.select({id:shopRevisions.id}).from(shopRevisions).orderBy(desc(shopRevisions.id)).limit(1);
+    if ((last?.id ?? 0) !== revision) return null;
+    const [row] = await tx.insert(shopRevisions).values({
+      changedBy:admin.email, configuration:JSON.stringify(shop),
+    }).returning();
+    return row.id;
+  });
+  if (!saved) return c.json({error:"Another admin changed the shop. Reload before publishing."},409);
+  return c.json({revision:saved,shop,sources});
+});
+
+async function shopRows(shop:Shop, categories:Awaited<ReturnType<typeof categoryTree>>) {
+  const groups = categories.flatMap(c => [c,...(c.children ?? [])]);
+  const load = async (source:string) => {
+    const category = groups.find(c => "category:" + c.slug === source);
+    if (category) return {categoryId:category.id, products:(await productsForCategory(category.id))?.products ?? []};
+    return {products:source === "best" ? await bestsellers() : source === "offers" ? await deals() : []};
+  };
+  const cache = new Map<string,ReturnType<typeof load>>();
+  const rows = await Promise.all(shop.sections.map(async (row,i) => {
+    if (!row.enabled || (row.endsAt && Date.parse(row.endsAt) <= Date.now())) return null;
+    if (!cache.has(row.source)) cache.set(row.source,load(row.source));
+    const group = await cache.get(row.source)!;
+    return group.products.length ? {id:"shop-"+i,title:row.title,endsAt:row.endsAt,...group} : null;
+  }));
+  return rows.filter(row => row !== null);
+}
+
 app.get("/home", async (c) => {
   const pincodeQuery = c.req.query("pincode");
-  const [bannerRows, categories, best, dealItems, combos, areaRows] =
+  const [bannerRows, categories, settings, combos, areaRows] =
     await Promise.all([
       db.select(bannerFields).from(banners).orderBy(banners.sortOrder),
       categoryTree(),
-      bestsellers(),
-      deals(),
+      shopSettings(),
       comboCrates(),
       pincodeQuery
         ? db
@@ -1249,22 +1303,7 @@ app.get("/home", async (c) => {
     ]);
 
   const area = areaRows[0];
-  const featuredSlugs = ["dairy", "fruits-veg", "snacks", "drinks"];
-  const categoryShelves = await Promise.all(
-    featuredSlugs.map(async (slug) => {
-      const cat = categories.find((item) => item.slug === slug);
-      if (!cat) return null;
-      const data = await productsForCategory(cat.id);
-      if (!data || !data.products.length) return null;
-      return {
-        id: cat.slug,
-        title: cat.name,
-        categoryId: cat.id,
-        products: data.products,
-      };
-    }),
-  );
-
+  const { shop } = settings;
   return c.json({
     etaMinutes: area?.etaMinutes ?? 10,
     storeName: area?.storeName ?? "OMINO Koramangala Hub",
@@ -1277,14 +1316,10 @@ app.get("/home", async (c) => {
       imageUrl: banner.imageUrl,
     })),
     categories,
-    combos,
-    shelves: [
-      { id: "bestsellers", title: "Best sellers", products: best },
-      ...categoryShelves.filter(
-        (shelf): shelf is NonNullable<typeof shelf> => shelf !== null,
-      ),
-      { id: "deals", title: "Deals of the day", products: dealItems },
-    ],
+    combos: shop.showCombos ? combos : [],
+    showBuyAgain: shop.showBuyAgain,
+    filters: shop.filters,
+    shelves: await shopRows(shop, categories),
   });
 });
 

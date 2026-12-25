@@ -14,7 +14,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { discountPercent, formatInr, type Category, type ComboCrate, type Product } from "@omino/shared";
+import { shopShelves, countdown, formatInr, type Category, type ComboCrate, type Product } from "@omino/shared";
 import { ProductCard } from "@/components/ProductCard";
 import { OminoTheme } from "@/constants/theme";
 import { useOmino } from "@/context/OminoContext";
@@ -30,7 +30,7 @@ const SEARCH_HINTS = [
 ];
 
 const QUICK_PINCODES = ["533001", "560034", "560038", "560095", "560102"];
-type QuickFilter = "all" | "under_99" | "high_discount";
+
 
 /** Customer home screen — mirrors apps/web Storefront mobile view. */
 export default function HomeScreen() {
@@ -62,7 +62,7 @@ export default function HomeScreen() {
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<Product[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [quickFilter, setQuickFilter] = useState("");
   const [addingComboId, setAddingComboId] = useState<string | null>(null);
 
   const [pincodeOpen, setPincodeOpen] = useState(false);
@@ -118,20 +118,21 @@ export default function HomeScreen() {
     };
   }, [search, searchRetry]);
 
-  const filteredShelves = useMemo(() => {
-    const shelves = home?.shelves ?? [];
-    if (quickFilter === "all") return shelves;
-    return shelves
-      .map((shelf) => ({
-        ...shelf,
-        products: shelf.products.filter((p) =>
-          quickFilter === "under_99"
-            ? p.pricePaise <= 9900
-            : discountPercent(p.pricePaise, p.mrpPaise) >= 15,
-        ),
-      }))
-      .filter((shelf) => shelf.products.length > 0);
-  }, [home, quickFilter]);
+  const chips = home?.filters ?? [];
+  const selected = chips.find(c => c.label === quickFilter && c.kind !== "all");
+  const matching = useMemo(() => shopShelves(home, quickFilter), [home, quickFilter]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!matching.some(s => s.endsAt && Date.parse(s.endsAt) > Date.now())) return;
+    const timer = setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (!matching.some(s => s.endsAt && Date.parse(s.endsAt) > time)) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [matching]);
+  const filteredShelves = matching.filter(s => !s.endsAt || countdown(s.endsAt, now));
+
 
   const buyAgainProducts = useMemo(() => {
     if (!home || orders.length === 0) return [];
@@ -407,7 +408,7 @@ export default function HomeScreen() {
             )}
 
             {/* Curated Combo Crates */}
-            {home?.combos && home.combos.length > 0 && quickFilter === "all" && (
+            {home?.combos && home.combos.length > 0 && !selected && (
               <View style={styles.section}>
                 <View style={styles.sectionHeaderRow}>
                   <Text style={styles.sectionTitle}>Curated Combo Crates</Text>
@@ -456,7 +457,7 @@ export default function HomeScreen() {
             )}
 
             {/* Buy it again */}
-            {buyAgainProducts.length > 0 && quickFilter === "all" && (
+            {home?.showBuyAgain !== false && buyAgainProducts.length > 0 && !selected && (
               <View style={styles.section}>
                 {orders[0] && (
                   <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
@@ -487,19 +488,13 @@ export default function HomeScreen() {
             )}
 
             {/* Quick filters */}
-            <View style={styles.filterRow}>
-              {(
-                [
-                  { id: "all", label: "All Shelves" },
-                  { id: "under_99", label: "Under ₹99" },
-                  { id: "high_discount", label: "15%+ Off" },
-                ] as const
-              ).map((chip) => {
-                const active = quickFilter === chip.id;
+            {chips.length > 0 && <View style={styles.filterRow}>
+              {chips.map((chip) => {
+                const active = (chip.kind === "all" ? !selected : selected === chip);
                 return (
                   <Pressable
-                    key={chip.id}
-                    onPress={() => setQuickFilter(chip.id)}
+                    key={chip.label}
+                    onPress={() => setQuickFilter(chip.kind === "all" || selected === chip ? "" : chip.label)}
                     style={[styles.filterChip, active && styles.filterChipActive]}
                   >
                     <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
@@ -508,17 +503,17 @@ export default function HomeScreen() {
                   </Pressable>
                 );
               })}
-            </View>
-
+            </View>}
+            {selected && !filteredShelves.length && <Text>No products match. Tap the filter again to clear.</Text>}
             {/* Shelves */}
             {filteredShelves.map((shelf) => (
               <View key={shelf.id} style={styles.section}>
                 <View style={styles.shelfHeaderRow}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", flex: 1 }}>
                     <Text style={styles.shelfTitle}>{shelf.title}</Text>
-                    {shelf.id === "deals" && (
+                    {shelf.endsAt && (
                       <View style={styles.dealBadge}>
-                        <Text style={styles.dealBadgeText}><Icon name="Zap" color="#92400E" size={11} /> FLASH</Text>
+                        <Text style={styles.dealBadgeText}><Icon name="Zap" color="#92400E" size={11} /> Ends in {countdown(shelf.endsAt, now)}</Text>
                       </View>
                     )}
                   </View>

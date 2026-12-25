@@ -93,12 +93,15 @@ export type Banner = {
 };
 
 export type HomePayload = {
+  filters?: import("./shop").Shop["filters"];
+  showBuyAgain?: boolean;
   etaMinutes: number;
   storeName?: string;
   banners: Banner[];
   categories: Category[];
   combos?: ComboCrate[];
   shelves: {
+    endsAt?: string | null;
     id: string;
     title: string;
     categoryId?: string;

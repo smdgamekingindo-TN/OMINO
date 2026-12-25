@@ -7,7 +7,7 @@ import {
 import { Artwork } from "@/components/Artwork";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { discountPercent, formatInr, type Category, type Product } from "@omino/shared";
+import { shopShelves, countdown, discountPercent, formatInr, type Category, type Product } from "@omino/shared";
 import { api } from "@/lib/api";
 import { CartDrawer } from "./CartDrawer";
 import { MobileBottomBar } from "./MobileBottomBar";
@@ -19,7 +19,7 @@ import { ProductModal } from "./ProductModal";
 import { WebHeader } from "./WebHeader";
 
 type SortMode = "relevance" | "price_asc" | "price_desc" | "discount";
-type QuickFilter = "all" | "under_99" | "high_discount";
+
 
 export function Storefront() {
   const {
@@ -54,7 +54,7 @@ export function Storefront() {
   const searching = Boolean(query && !current);
   const searchError = current?.products === null;
   const searchResults = useMemo(() => query ? current?.products ?? [] : null, [query, current]);
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [quickFilter, setQuickFilter] = useState("");
 
 
   const [activeParentCategory, setActiveParentCategory] =
@@ -134,20 +134,21 @@ export function Storefront() {
     return Array.from(seen.values()).slice(0, 10);
   }, [home, orders]);
 
-  const filteredShelves = useMemo(() => {
-    const shelves = home?.shelves ?? [];
-    if (quickFilter === "all") return shelves;
-    return shelves
-      .map((shelf) => ({
-        ...shelf,
-        products: shelf.products.filter((p) =>
-          quickFilter === "under_99"
-            ? p.pricePaise <= 9900
-            : discountPercent(p.pricePaise, p.mrpPaise) >= 15,
-        ),
-      }))
-      .filter((shelf) => shelf.products.length > 0);
-  }, [home, quickFilter]);
+  const chips = home?.filters ?? [];
+  const selected = chips.find(c => c.label === quickFilter && c.kind !== "all");
+  const matching = useMemo(() => shopShelves(home, quickFilter), [home, quickFilter]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!matching.some(s => s.endsAt && Date.parse(s.endsAt) > Date.now())) return;
+    const timer = setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (!matching.some(s => s.endsAt && Date.parse(s.endsAt) > time)) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [matching]);
+  const filteredShelves = matching.filter(s => !s.endsAt || countdown(s.endsAt, now));
+
 
   const savedProducts = useMemo(() => {
     if (!home) return [];
@@ -519,7 +520,7 @@ export function Storefront() {
               </section>
             )}
 
-            {home?.combos && home.combos.length > 0 && quickFilter === "all" && (
+            {home?.combos && home.combos.length > 0 && !selected && (
               <section className="omino-fade-up space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-xl font-extrabold text-[#14181F]">
@@ -586,7 +587,7 @@ export function Storefront() {
               </section>
             )}
 
-            {buyAgainProducts.length > 0 && quickFilter === "all" && (
+            {home?.showBuyAgain !== false && buyAgainProducts.length > 0 && !selected && (
               <div className="space-y-2">
                 {orders[0] && (
                   <div className="flex justify-end">
@@ -614,20 +615,14 @@ export function Storefront() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  { id: "all", label: "All Shelves" },
-                  { id: "under_99", label: "Under ₹99" },
-                  { id: "high_discount", label: "15%+ Off" },
-                ] as const
-              ).map((chip) => (
+            {chips.length > 0 && <div className="flex flex-wrap items-center gap-2">
+              {chips.map((chip) => (
                 <button
-                  key={chip.id}
+                  key={chip.label}
                   type="button"
-                  onClick={() => setQuickFilter(chip.id)}
+                  onClick={() => setQuickFilter(chip.kind === "all" || selected === chip ? "" : chip.label)}
                   className={`rounded-full border px-4 py-1.5 text-xs font-extrabold transition ${
-                    quickFilter === chip.id
+                    (chip.kind === "all" ? !selected : selected === chip)
                       ? "border-[#0C831F] bg-[#0C831F] text-white shadow-xs"
                       : "border-[#E7ECF0] bg-white text-[#525C6A] hover:border-[#0C831F]/40"
                   }`}
@@ -635,12 +630,13 @@ export function Storefront() {
                   {chip.label}
                 </button>
               ))}
-            </div>
-
+            </div>}
+            {selected && !filteredShelves.length && <p>No products match this filter. Tap it again to clear.</p>}
             {filteredShelves.map((shelf) => (
               <ShelfRow
                 key={shelf.id}
                 shelf={shelf}
+                remaining={shelf.endsAt ? countdown(shelf.endsAt, now) : ""}
                 onSeeAll={selectCategory}
                 onSelectProduct={setSelectedProduct}
               />
@@ -701,9 +697,11 @@ export function Storefront() {
 
 function ShelfRow({
   shelf,
+  remaining,
   onSeeAll,
   onSelectProduct,
 }: {
+  remaining?: string;
   shelf: {
     id: string;
     title: string;
@@ -714,20 +712,6 @@ function ShelfRow({
   onSelectProduct: (product: Product) => void;
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
-  const [secondsLeft, setSecondsLeft] = useState(2 * 3600 + 14 * 60 + 35);
-
-  useEffect(() => {
-    if (shelf.id !== "deals") return;
-    const timer = setInterval(() => {
-      setSecondsLeft((s) => (s > 0 ? s - 1 : 2 * 3600 + 14 * 60 + 35));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [shelf.id]);
-
-  const hh = String(Math.floor(secondsLeft / 3600)).padStart(2, "0");
-  const mm = String(Math.floor((secondsLeft % 3600) / 60)).padStart(2, "0");
-  const ss = String(secondsLeft % 60).padStart(2, "0");
-
   function scrollByAmount(delta: number) {
     rowRef.current?.scrollBy({ left: delta, behavior: "smooth" });
   }
@@ -739,9 +723,9 @@ function ShelfRow({
           <h2 className="text-xl font-extrabold text-[#1F1F1F]">
             {shelf.title}
           </h2>
-          {shelf.id === "deals" && (
+          {remaining && (
             <span className="tabular-nums rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800">
-              <Zap aria-hidden className="inline-block align-middle" size="1.1em" /> Ends in {hh}:{mm}:{ss}
+              <Zap aria-hidden className="inline-block align-middle" size="1.1em" /> Ends in {remaining}
             </span>
           )}
         </div>

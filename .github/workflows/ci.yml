@@ -53,6 +53,8 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Test company location and build site
+        run: node --test apps/company/coverage.test.mjs && node apps/company/build.mjs
       - name: Build and test standalone gateway
         working-directory: apps/load-balancer
         run: |
@@ -138,7 +140,7 @@ jobs:
 
             echo "Validating Expo config for $variant ($expected_package)"
             config_file="/tmp/omino-config-$variant.json"
-            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-api-prod.onrender.com" \
+            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-balancer.de.deplexo.com" \
               pnpm --filter @omino/mobile exec expo config --type public --json > "$config_file"
 
             node - "$config_file" "$variant" "$expected_package" <<'NODE'
@@ -149,7 +151,7 @@ jobs:
           if (config.slug !== "omino-client") failures.push("unexpected EAS slug: " + config.slug);
           if (config.android?.package !== expectedPackage) failures.push("unexpected Android package: " + config.android?.package);
           if (config.extra?.ominoAppVariant !== variant) failures.push("wrong app variant: " + config.extra?.ominoAppVariant);
-          if (config.extra?.apiUrl !== "https://omino-api-prod.onrender.com") failures.push("wrong production API URL: " + config.extra?.apiUrl);
+          if (config.extra?.apiUrl !== "https://omino-balancer.de.deplexo.com") failures.push("wrong production API URL: " + config.extra?.apiUrl);
           if (failures.length) {
             console.error(failures.join("\\n"));
             process.exit(1);
@@ -158,6 +160,6 @@ jobs:
           NODE
 
             echo "Bundling Android JavaScript for $variant"
-            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-api-prod.onrender.com" \
+            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-balancer.de.deplexo.com" \
               pnpm --filter @omino/mobile exec expo export --platform android --output-dir "/tmp/omino-export-$variant"
           done

@@ -10,7 +10,7 @@
       "channel": "preview",
       "env": {
         "OMINO_APP_VARIANT": "client",
-        "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://omino-balancer.de.deplexo.com"
       },
       "android": { "buildType": "apk" }
     },
@@ -20,7 +20,7 @@
       "channel": "preview",
       "env": {
         "OMINO_APP_VARIANT": "admin",
-        "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://omino-balancer.de.deplexo.com"
       },
       "android": { "buildType": "apk" }
     },
@@ -30,7 +30,7 @@
       "channel": "preview",
       "env": {
         "OMINO_APP_VARIANT": "rider",
-        "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://omino-balancer.de.deplexo.com"
       },
       "android": { "buildType": "apk" }
     },
@@ -40,7 +40,7 @@
       "channel": "preview",
       "env": {
         "OMINO_APP_VARIANT": "merchant",
-        "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://omino-balancer.de.deplexo.com"
       },
       "android": { "buildType": "apk" }
     },
@@ -48,7 +48,7 @@
       "channel": "production",
       "env": {
         "OMINO_APP_VARIANT": "rider",
-        "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://omino-balancer.de.deplexo.com"
       },
       "android": { "buildType": "app-bundle" }
     },
@@ -56,7 +56,7 @@
       "channel": "production",
       "env": {
         "OMINO_APP_VARIANT": "merchant",
-        "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://omino-balancer.de.deplexo.com"
       },
       "android": { "buildType": "app-bundle" }
     }

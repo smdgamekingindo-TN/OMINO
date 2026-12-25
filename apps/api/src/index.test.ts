@@ -1,3 +1,5 @@
+import { shopRevisions } from "./db/schema";
+import { localEnd,parseEnd,countdown,shopShelves } from "@omino/shared";
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { eq, or } from "drizzle-orm";
@@ -1870,6 +1872,33 @@ describe("OMINO API endpoints", () => {
     assert.equal(loginBody.admin.email, adminEmail);
 
     const pricingHeaders = { "Content-Type": "application/json", Authorization: "Bearer " + loginBody.token };
+    assert.equal((await app.request("/admin/shop")).status,401);
+    const editor = await (await app.request("/admin/shop",{headers:pricingHeaders})).json();
+    const publish = (shop: unknown) => app.request("/admin/shop", {
+      method:"PUT", headers:pricingHeaders, body:JSON.stringify({revision:editor.revision,shop}),
+    });
+    try {
+      const shop = {...editor.shop,sections:[
+        {source:"best",title:"Fresh picks",enabled:true,endsAt:null},
+        {source:"best",title:"Expired",enabled:true,endsAt:"2020-01-01T00:00:00.000Z"},
+      ],filters:[{kind:"price",value:99,label:"Up to ₹99"}]};
+      assert.equal((await publish({...shop,filters:[{kind:"discount",value:101,label:"Invalid"}]})).status,400);
+      assert.equal((await publish(shop)).status,200);
+      assert.equal((await publish(shop)).status,409);
+      const home = await (await app.request("/home")).json();
+      assert.equal(home.shelves.length,1);
+      assert.equal(home.shelves[0].title,"Fresh picks");
+      assert.deepEqual(home.filters,shop.filters);
+      assert.equal(localEnd(parseEnd("2030-01-01 05:30")), "2030-01-01 05:30");
+      assert.throws(() => parseEnd("2026-02-30 09:05"));
+      assert.equal(countdown("2030-01-01T00:00:00.000Z",Date.UTC(2030,0,1)), "");
+      home.shelves[0].products = [{pricePaise:9900,mrpPaise:12000},{pricePaise:9901,mrpPaise:10000}];
+      assert.equal(shopShelves(home,"Up to ₹99")[0].products.length,1);
+      home.filters = [{kind:"discount",label:"15% off",value:15}];
+      assert.equal(shopShelves(home,"15% off")[0].products.length,1);
+    } finally {
+      await db.delete(shopRevisions).where(eq(shopRevisions.changedBy,adminEmail));
+    }
     const activePrices = async () => {
       const response = await app.request("/admin/pricing", { headers: pricingHeaders });
       assert.equal(response.status, 200);
