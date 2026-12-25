@@ -47,11 +47,13 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
 }) {
   const mapElement = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [routeInfo, setRouteInfo] = useState<string | null>(null);
   const canLocateDestination = Boolean(destination || destinationAddress.trim());
 
   useEffect(() => {
     if (!mapElement.current || (!origin && !destination && !destinationAddress.trim())) return;
     let cancelled = false;
+    setRouteInfo(null);
     let map: any;
     let originMarker: any;
     let destinationMarker: any;
@@ -95,7 +97,11 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
             origin, destination: point, travelMode: maps.TravelMode.DRIVING,
           }, (result: any, status: string) => {
             if (cancelled) return;
-            if (status === "OK" && result) directionsRenderer.setDirections(result);
+            if (status === "OK" && result) {
+              directionsRenderer.setDirections(result);
+              const leg = result.routes?.[0]?.legs?.[0];
+              if (leg?.duration?.text && leg?.distance?.text) setRouteInfo(`${leg.duration.text} · ${leg.distance.text} by road`);
+            }
             else {
               const bounds = new maps.LatLngBounds();
               bounds.extend(origin); bounds.extend(point); map.fitBounds(bounds);
@@ -156,6 +162,7 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
   return (
     <div className="relative">
       <div ref={mapElement} className="h-60 w-full bg-[#EEF2F3]" aria-label="Delivery route map" />
+      {routeInfo && !error && <div className="absolute inset-x-2 top-2 rounded-lg bg-white/95 px-3 py-2 text-center text-[11px] font-semibold text-[#176B38] shadow" role="status">Estimated route: {routeInfo}</div>}
       {error && <div className="absolute inset-x-2 bottom-2 rounded-lg bg-white/95 px-3 py-2 text-center text-[11px] font-semibold text-amber-800 shadow">{error}</div>}
     </div>
   );
