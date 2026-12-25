@@ -28,3 +28,8 @@ for (const [i, role] of roles.entries()) {
 await mkdir("dist", {recursive:true});
 await cp("public", "dist", {recursive:true});
 await writeFile("dist/index.html", html);
+for (const page of ["privacy-policy", "terms-and-conditions", "contact"]) {
+  await cp(`${page}.html`, `dist/${page}.html`);
+  await mkdir(`dist/${page}`, { recursive: true });
+  await cp(`${page}.html`, `dist/${page}/index.html`);
+}
