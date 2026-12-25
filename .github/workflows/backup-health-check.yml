@@ -1,6 +1,11 @@
 name: OMINO Backup Health Check
 
 on:
+  push:
+    branches:
+      - readiness/verify-live-backup-v2
+    paths:
+      - .github/workflows/backup-health-check.yml
   workflow_dispatch:
   schedule:
     - cron: "0 21 * * *"
