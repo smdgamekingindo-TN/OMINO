@@ -281,6 +281,7 @@ export default function RiderPanelPage() {
               <input required type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-ink focus:border-iris focus:outline-none" />
               <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-bold text-iris active:bg-lavender">{showPassword ? "Hide" : "Show"}</button>
             </div>
+            <Link href="/forgot-password" className="block text-right text-sm font-bold text-iris hover:underline">Forgot password?</Link>
             {error && <p role="alert" className="text-xs font-semibold text-red-700">{error}</p>}
             <button type="submit" disabled={loginLoading} className="w-full rounded-xl bg-iris py-3 text-sm font-extrabold text-white disabled:cursor-wait">{loginLoading ? "Please wait..." : "Sign in"}</button>
           </form>
