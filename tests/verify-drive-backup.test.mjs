@@ -72,3 +72,21 @@ test("freshness budget is 72 hours plus six hours polling and six hours grace", 
   assert.equal(assertBackupFresh(file("grace", 84), { now }), 84 * 3600000);
   assert.throws(() => assertBackupFresh(file("stale", 84.001), { now }), /stale/);
 });
+
+test("stock restore omits exactly the Neon extension and its comment", async () => {
+  const { filterUnsupportedNeonExtension } = await import("../scripts/verify-drive-backup.mjs");
+  const keep = [
+    "; archive header",
+    "41; 3079 123 EXTENSION - pgcrypto",
+    "42; 0 0 COMMENT - EXTENSION pgcrypto",
+    "43; 3079 124 EXTENSION - pg_session_jwt_other",
+    "44; 0 0 COMMENT - EXTENSION pg_session_jwt_other",
+    "45; 0 0 TABLE DATA public pg_session_jwt restore_test",
+    "46; 0 0 COMMENT public TABLE pg_session_jwt restore_test",
+  ];
+  const drop = ["47; 3079 123 EXTENSION - pg_session_jwt", "48; 0 0 COMMENT - EXTENSION pg_session_jwt  "];
+  assert.deepEqual(filterUnsupportedNeonExtension([...keep, ...drop, ""].join("\r\n")), {
+    toc: [...keep, ""].join("\r\n"), omitted: 2,
+  });
+  assert.deepEqual(filterUnsupportedNeonExtension(keep.join("\n")), { toc: keep.join("\n"), omitted: 0 });
+});

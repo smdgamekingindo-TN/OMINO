@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -151,7 +151,15 @@ function runCommand(command, args, options = {}) {
   return result.stdout;
 }
 
-async function restoreIntoTemporaryDatabase(dumpPath) {
+export function filterUnsupportedNeonExtension(toc) {
+  const entries = toc.split(/(?<=\n)/);
+  const filtered = entries.filter(entry =>
+    !/^\d+;[ \t]+\d+[ \t]+\d+[ \t]+(?:EXTENSION[ \t]+-[ \t]+|COMMENT[ \t]+-[ \t]+EXTENSION[ \t]+)pg_session_jwt[ \t]*(?:\r?\n)?$/.test(entry)
+  );
+  return { toc: filtered.join(""), omitted: entries.length - filtered.length };
+}
+
+async function restoreIntoTemporaryDatabase(dumpPath, toc) {
   const adminUrl = process.env.RESTORE_TEST_ADMIN_DATABASE_URL?.trim();
   if (!adminUrl) {
     console.log("Restore rehearsal skipped: RESTORE_TEST_ADMIN_DATABASE_URL is not configured.");
@@ -169,8 +177,27 @@ async function restoreIntoTemporaryDatabase(dumpPath) {
       "--command", `CREATE DATABASE "${databaseName}"`,
     ]);
     created = true;
+    const restoreArgs = [];
+    if (process.env.OMINO_STOCK_POSTGRES_RESTORE === "1") {
+      const available = runCommand(process.env.PSQL_BIN ?? "psql", [
+        "--dbname", target.toString(), "--no-psqlrc", "--tuples-only", "--no-align",
+        "--set", "ON_ERROR_STOP=1",
+        "--command", "SELECT EXISTS (SELECT FROM pg_available_extensions WHERE name = 'pg_session_jwt')",
+      ]).trim();
+      if (available !== "t" && available !== "f") throw new Error("Unexpected extension availability result");
+      if (available === "f") {
+        const filtered = filterUnsupportedNeonExtension(toc);
+        if (filtered.omitted) {
+          const useList = `${dumpPath}.toc`;
+          await writeFile(useList, filtered.toc, { mode: 0o600, flag: "wx" });
+          restoreArgs.push("--use-list", useList);
+          console.log(`Stock PostgreSQL restore rehearsal omitted ${filtered.omitted} pg_session_jwt extension metadata entries; original archive unchanged.`);
+        }
+      }
+    }
     runCommand(process.env.PG_RESTORE_BIN ?? "pg_restore", [
       "--exit-on-error",
+      ...restoreArgs,
       "--no-owner",
       "--no-privileges",
       "--dbname", target.toString(),
@@ -231,7 +258,7 @@ async function main() {
     if (restoreList.status !== 0 || !restoreList.stdout.includes("TABLE DATA")) {
       throw new Error(`Decrypted file is not a readable PostgreSQL custom dump: ${restoreList.stderr || restoreList.stdout}`);
     }
-    const restoredTables = await restoreIntoTemporaryDatabase(dumpPath);
+    const restoredTables = await restoreIntoTemporaryDatabase(dumpPath, restoreList.stdout);
     console.log(`BACKUP HEALTH CHECK PASSED: Drive download integrity, AES-256-GCM authentication, PostgreSQL archive listing verified (${bytes} encrypted bytes)${restoredTables === null ? "" : `, and isolated restore rehearsal verified ${restoredTables} tables`}.`);
   } finally {
     await rm(directory, { recursive: true, force: true });

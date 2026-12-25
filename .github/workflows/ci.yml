@@ -11,6 +11,7 @@ on:
       - readiness/phase-1
       - readiness/production-candidate
       - readiness/backend-first-main
+      - audit/restore-neon-portability
   workflow_dispatch:
 
 permissions:

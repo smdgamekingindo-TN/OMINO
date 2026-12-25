@@ -74,6 +74,7 @@ jobs:
         env:
           OMINO_BACKUP_ENCRYPTION_KEY: ${{ secrets.OMINO_BACKUP_ENCRYPTION_KEY }}
           OMINO_BACKUP_MAX_AGE_HOURS: "84"
+          OMINO_STOCK_POSTGRES_RESTORE: "1"
           RESTORE_TEST_ADMIN_DATABASE_URL: postgres://restore_test:restore_test@postgres:5432/restore_admin
           GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
           GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET }}
