@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { prepareMobilePhoto } from "@/lib/prepare-photo";
 import { API_URL, mobileStorage } from "@/lib/api";
 import type { PartnerApplication, AdminServiceArea, Category, DynamicCoupon } from "@omino/shared";
 
@@ -1286,16 +1288,18 @@ function PhotoPicker({ label, current, value, disabled, onChange }: PhotoProps) 
     setPicking(true);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"], allowsEditing: label !== "banner", aspect: [1, 1], quality: 0.72, base64: true,
+        mediaTypes: ["images"], allowsEditing: label !== "banner", aspect: [1, 1], quality: 1,
       });
       if (result.canceled) return;
-      // Expo may transcode the original file. Identify the encoded bytes before declaring the MIME type.
-      const bytes = result.assets[0]?.base64 ?? "";
-      const format = bytes.startsWith("/9j/") ? "jpeg" : bytes.startsWith("iVBORw0KGgo") ? "png"
-        : bytes.startsWith("UklGR") && bytes.slice(11, 16) === "XRUJQ" ? "webp" : null;
-      if (!format) throw new Error("Choose a JPEG, PNG or WebP image.");
-      const image = `data:image/${format};base64,${bytes}`;
-      if (image.length > 1_500_000) throw new Error("Choose a smaller photo. The encoded upload limit is 1.5 MB.");
+      const asset = result.assets[0];
+      if (!asset) throw new Error("Choose a photo.");
+      const image = await prepareMobilePhoto(asset, async (format, width, height, compress) => {
+        const context = ImageManipulator.manipulate(asset.uri);
+        context.resize({ width, height });
+        const rendered = await context.renderAsync();
+        const saved = await rendered.saveAsync({ format: format === "webp" ? SaveFormat.WEBP : SaveFormat.PNG, compress, base64: true });
+        return saved.base64;
+      });
       onChange(image);
     } catch (err) {
       Alert.alert("Cannot select photo", err instanceof Error ? err.message : "Try another image.");

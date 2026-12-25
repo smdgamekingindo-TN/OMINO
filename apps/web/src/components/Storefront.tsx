@@ -268,14 +268,7 @@ export function Storefront() {
         )}
 
         {loading ? (
-          <div className="omino-stagger grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-6">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-56 animate-pulse rounded-xl bg-zinc-100"
-              />
-            ))}
-          </div>
+          <StorefrontSkeleton />
         ) : error ? (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center">
             <p className="text-base font-extrabold text-red-800">{error}</p>
@@ -475,7 +468,7 @@ export function Storefront() {
                       key={banner.id}
                       type="button"
                       onClick={() => targetCat && selectCategory(targetCat.id)}
-                      className="flex items-center justify-between rounded-2xl p-5 text-left text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                      className="flex min-h-[104px] items-center justify-between rounded-2xl p-5 text-left text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
                       style={{ backgroundColor: banner.tint }}
                     >
                       <div>
@@ -695,6 +688,34 @@ export function Storefront() {
         }}
       />
 
+    </div>
+  );
+}
+
+// Reserve the same banner, category and initial shelf slots while catalog data arrives.
+function StorefrontSkeleton() {
+  return (
+    <div className="space-y-4" role="status" aria-label="Loading products">
+      <div className="grid gap-3 md:grid-cols-3" aria-hidden="true">
+        {Array.from({ length: 3 }, (_, i) => <div key={i} className="omino-skeleton min-h-[104px] rounded-2xl" />)}
+      </div>
+      <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4" aria-hidden="true">
+        <div className="omino-skeleton mb-3 h-6 w-36 rounded-md" />
+        <div className="grid grid-cols-4 gap-3 sm:grid-cols-5">
+          {Array.from({ length: 8 }, (_, i) => (
+            <div className="flex flex-col items-center" key={i}>
+              <div className="omino-skeleton h-16 w-full rounded-2xl sm:h-20" />
+              <div className="omino-skeleton mt-2 h-4 w-4/5 rounded-md" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-3" aria-hidden="true">
+        <div className="omino-skeleton h-7 w-40 rounded-md" />
+        <div className="no-scrollbar flex gap-3 overflow-hidden pb-2">
+          {Array.from({ length: 6 }, (_, i) => <div key={i} className="omino-skeleton min-h-[17rem] w-[172px] shrink-0 rounded-2xl sm:w-[184px]" />)}
+        </div>
+      </div>
     </div>
   );
 }

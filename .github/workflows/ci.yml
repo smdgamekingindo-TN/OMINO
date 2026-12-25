@@ -14,6 +14,7 @@ on:
       - audit/restore-neon-portability
       - readiness/restore-cli
       - readiness/expo-account-relink
+      - readiness/overnight-ux
   workflow_dispatch:
 
 permissions:
@@ -86,8 +87,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Test admin photo encoding
-        run: node --experimental-strip-types --test tests/admin-photo.test.mjs
+      - name: Test admin photo encoding and pending cart quantities
+        run: node --experimental-strip-types --test tests/admin-photo.test.mjs tests/mobile-photo.test.mjs tests/pending-quantity.test.mjs
 
       - name: Test Android update selection
         run: node --experimental-strip-types --test tests/android-updates.test.mjs
