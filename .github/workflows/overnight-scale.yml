@@ -1,0 +1,44 @@
+name: OMINO sandbox queue and replicas
+on:
+  push:
+    branches: [readiness/overnight-scale]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgres://omino@127.0.0.1:54329/omino
+      OMINO_WORKER_TEST_URL: postgres://omino@127.0.0.1:54329/omino_worker_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Create isolated PostgreSQL databases
+        run: |
+          set -euo pipefail
+          pg_bin=/usr/lib/postgresql/16/bin
+          if [ ! -x "$pg_bin/initdb" ]; then
+            sudo apt-get update
+            sudo apt-get install --yes postgresql-16 postgresql-client-16
+          fi
+          export PATH="$pg_bin:$PATH"
+          echo "$pg_bin" >> "$GITHUB_PATH"
+          initdb -D "$RUNNER_TEMP/scale-pg" -U omino --auth=trust --no-instructions
+          pg_ctl -D "$RUNNER_TEMP/scale-pg" -o "-h 127.0.0.1 -p 54329 -k $RUNNER_TEMP" -l "$RUNNER_TEMP/scale-pg.log" -w start
+          createdb -h 127.0.0.1 -p 54329 -U omino omino
+          createdb -h 127.0.0.1 -p 54329 -U omino omino_worker_test
+      - name: Verify durable queue and worker
+        run: |
+          node --check apps/api/src/jobs/worker.mjs
+          node --test apps/api/src/jobs/queue.test.mjs
