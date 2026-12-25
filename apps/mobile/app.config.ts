@@ -19,7 +19,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
-    owner: "arc912",
+    owner: "ominoservices",
     name: variant.name,
     icon: `./assets/omino-${requested}.png`,
     // All app variants share one EAS project; keep its registered slug stable.
@@ -45,7 +45,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       apiUrl,
       eas: {
         ...config.extra?.eas,
-        projectId: "a846f771-9386-42ed-820b-551e32b49e7f",
+        projectId: "ff3dc785-cc6b-48ae-a5f3-8569a2ebfad6",
       },
     },
   };
