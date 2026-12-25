@@ -42,3 +42,9 @@ jobs:
         run: |
           node --check apps/api/src/jobs/worker.mjs
           node --test apps/api/src/jobs/queue.test.mjs
+      - name: Prepare the synthetic API database
+        run: |
+          pnpm --filter @omino/api db:push
+          pnpm --filter @omino/api db:seed
+      - name: Rehearse checkout retry across two HTTP API processes
+        run: pnpm --filter @omino/api exec node --test src/jobs/replicas.test.mjs
