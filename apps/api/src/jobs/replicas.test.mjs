@@ -73,7 +73,7 @@ test("two HTTP API processes return exactly one checkout after committed respons
     body: JSON.stringify(payload), signal: AbortSignal.timeout(12000),
   }), error => error instanceof TypeError && error.cause?.code === "UND_ERR_SOCKET");
   // Disconnect was injected only after the API returned a successful committed checkout.
-  const [receipt] = await sql`SELECT response FROM checkout_requests WHERE key = ${payload.idempotencyKey}`;
+  const [receipt] = await sql`SELECT response FROM checkout_requests WHERE idempotency_key = ${payload.idempotencyKey} AND user_id = ${session.user.id}`;
   assert.ok(receipt?.response?.id);
   const replay = await json(b, "/orders", payload, headers);
   assert.deepEqual(replay.order, receipt.response);
