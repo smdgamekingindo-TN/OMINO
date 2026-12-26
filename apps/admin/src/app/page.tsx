@@ -32,6 +32,7 @@ import {
 
 type AdminTab =
   | "areas"
+  | "charges"
   | "applications"
   | "orders"
   | "products"
@@ -115,6 +116,26 @@ export default function AdminPage() {
   } | null>(null);
   const [tab, setTab] = useState<AdminTab>("orders");
   const [navOpen, setNavOpen] = useState(true);
+
+  useEffect(() => {
+    function openShortcut() {
+      const section = window.location.hash.slice(1);
+      if (section === "areas" || section === "charges") {
+        setTab(section);
+        setNavOpen(false);
+      }
+    }
+    openShortcut();
+    window.addEventListener("hashchange", openShortcut);
+    return () => window.removeEventListener("hashchange", openShortcut);
+  }, []);
+
+  function selectSection(section: AdminTab) {
+    setTab(section);
+    setNavOpen(false);
+    const hash = section === "charges" || section === "areas" ? "#" + section : "";
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
+  }
   const [merchantSearch, setMerchantSearch] = useState("");
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
@@ -752,9 +773,24 @@ export default function AdminPage() {
 
         <div className="rounded-2xl border border-[#E8E5F2] bg-white p-3 shadow-xs">
           <div className="flex items-center justify-between gap-3">
-            <div><p className="text-xs font-extrabold text-[#14181F]">Admin navigation</p><p className="mt-0.5 text-[11px] text-[#706D83]">Current section: {tab.charAt(0).toUpperCase() + tab.slice(1)}</p></div>
+            <div><p className="text-xs font-extrabold text-[#14181F]">Admin navigation</p><p className="mt-0.5 text-[11px] text-[#706D83]">Current section: {tab === "areas" ? "Delivery areas" : tab === "notifications" ? "Broadcasts" : tab.charAt(0).toUpperCase() + tab.slice(1)}</p></div>
             <button type="button" aria-expanded={navOpen} onClick={() => setNavOpen((open) => !open)} className="rounded-xl border border-[#DCD6FF] bg-[#F4F2FF] px-4 py-2 text-xs font-extrabold text-[#5143B8]">{navOpen ? "Hide navigation" : "☰ Navigation"}</button>
           </div>
+          <nav aria-label="Delivery settings" className="mt-3 grid grid-cols-2 gap-2">
+            {([
+              { id: "areas", label: "Delivery areas", hint: "Map & radius" },
+              { id: "charges", label: "Charges", hint: "Fees & thresholds" },
+            ] as const).map(item => (
+              <button key={item.id} type="button" aria-pressed={tab === item.id}
+                onClick={() => selectSection(item.id)}
+                className={`rounded-xl border px-3 py-3 text-left transition ${tab === item.id
+                  ? "border-[#5143B8] bg-[#5143B8] text-white"
+                  : "border-[#DCD6FF] bg-[#F4F2FF] text-[#423594]"}`}>
+                <span className="block text-sm font-extrabold">{item.label}</span>
+                <span className="mt-0.5 block text-xs">{item.hint}</span>
+              </button>
+            ))}
+          </nav>
           {navOpen && <nav aria-label="Admin sections" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {([
               { id: "orders", label: `Orders (${orderTotal})` },
@@ -765,11 +801,10 @@ export default function AdminPage() {
               { id: "coupons", label: `Coupons (${data?.coupons?.length ?? 0})` },
               { id: "claims", label: `Claims (${data?.claims?.filter((c) => c.status === "open").length ?? 0})` },
               { id: "notifications", label: "Broadcasts" },
-              { id: "areas", label: "Delivery areas" },
               { id: "shop", label: "Shop homepage" },
               { id: "banners", label: `Banners (${data?.banners.length ?? 0})` },
               { id: "refunds", label: `Refunds (${refunds.length})` },
-            ] as const).map((item) => <button key={item.id} type="button" onClick={() => { setTab(item.id); setNavOpen(false); }} className={`rounded-xl px-3 py-3 text-left text-xs font-extrabold transition ${tab === item.id ? "bg-[#6554D9] text-white shadow-xs" : "border border-[#E8E5F2] bg-white text-[#706D83] hover:bg-[#F8F7FF]"}`}>{item.label}</button>)}
+            ] as const).map((item) => <button key={item.id} type="button" onClick={() => selectSection(item.id)} className={`rounded-xl px-3 py-3 text-left text-xs font-extrabold transition ${tab === item.id ? "bg-[#6554D9] text-white shadow-xs" : "border border-[#E8E5F2] bg-white text-[#706D83] hover:bg-[#F8F7FF]"}`}>{item.label}</button>)}
           </nav>}
         </div>
 
@@ -1545,7 +1580,7 @@ export default function AdminPage() {
           </section>
         ) : null}
 
-        {tab === "coupons" && <CheckoutPricing request={adminFetch} />}
+        {tab === "charges" && <CheckoutPricing request={adminFetch} />}
         {tab === "coupons" && (
           <section className="space-y-4">
             <form
@@ -2141,7 +2176,7 @@ function CheckoutPricing({ request }: { request: <T>(path: string, init?: Reques
   const load = useCallback(async () => {
     setData(await request<PricingState>("/admin/pricing"));
   }, [request]);
-  useEffect(() => { void load().catch(() => setMessage("Could not load pricing.")); }, [load]);
+  useEffect(() => { void load().catch(err => setMessage(err instanceof Error ? err.message : "Could not load pricing.")); }, [load]);
 
   async function run(task: () => Promise<string>) {
     setBusy(true);
@@ -2165,8 +2200,9 @@ function CheckoutPricing({ request }: { request: <T>(path: string, init?: Reques
   }
 
   return (
-    <section className="mb-5 space-y-3 rounded-2xl bg-white p-5 text-sm">
-      <h2 className="font-bold">Checkout pricing</h2>
+    <section className="mb-5 space-y-3 rounded-2xl bg-white p-4 text-sm sm:p-5">
+      <h2 className="text-xl font-bold">Checkout charges</h2>
+      <p>Set delivery, handling and small cart fees in rupees. Save a draft and preview an order before activating changes.</p>
       <button type="button" disabled={busy} onClick={() => void run(async () => { await load(); return "Pricing reloaded."; })}>Reload pricing</button>
       <p role="status">{message}</p>
       {data && <fieldset disabled={busy} className="space-y-4">
@@ -2182,7 +2218,7 @@ function CheckoutPricing({ request }: { request: <T>(path: string, init?: Reques
           });
         }}>
           {priceFields.map(([key, name]) => <label key={key}>{name} (₹)
-            <input className="block w-32 rounded border p-2" type="number" min="0" max={key.includes("Threshold") ? 100000 : 1000} required step="0.01" name={key} defaultValue={(draft ?? data.active.pricing)[key] / 100} />
+            <input className="block w-full max-w-40 rounded border p-2" type="number" min="0" max={key.includes("Threshold") ? 100000 : 1000} required step="0.01" name={key} defaultValue={(draft ?? data.active.pricing)[key] / 100} />
           </label>)}
           <button className="rounded border p-2" type="submit">Save draft</button>
         </form>
@@ -2203,7 +2239,7 @@ function CheckoutPricing({ request }: { request: <T>(path: string, init?: Reques
           });
         }}>
           <label>Subtotal ₹ <input className="w-24 border p-2" name="subtotal" type="number" required min="0" step="0.01" defaultValue="150" /></label>
-          <input className="border p-2" name="coupon" placeholder="Coupon code" maxLength={24} />
+          <input className="min-w-0 max-w-full rounded border p-2" name="coupon" placeholder="Coupon code" maxLength={24} />
           <label><input type="checkbox" name="pass" /> OMINO Pass</label>
           <button className="rounded border p-2">Preview saved draft</button>
         </form>}

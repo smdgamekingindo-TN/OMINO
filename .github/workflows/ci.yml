@@ -137,6 +137,19 @@ jobs:
       - name: Typecheck admin app
         run: pnpm --filter @omino/admin typecheck
 
+      - name: Verify admin shortcuts on mobile and desktop
+        timeout-minutes: 4
+        run: |
+          set -eu
+          smoke="$(mktemp -d)"
+          npm install --prefix "$smoke" --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
+          cp tests/admin-navigation.browser.mjs "$smoke/"
+          pnpm --filter @omino/admin dev --hostname 127.0.0.1 >"$smoke/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 --max-time 90 -fsS http://127.0.0.1:3001/ >/dev/null || { cat "$smoke/server.log"; exit 1; }
+          node "$smoke/admin-navigation.browser.mjs" || { cat "$smoke/server.log"; exit 1; }
+
       - name: Typecheck rider app
         run: pnpm --filter @omino/rider typecheck
 
