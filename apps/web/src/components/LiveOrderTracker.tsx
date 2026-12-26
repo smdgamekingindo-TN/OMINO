@@ -14,7 +14,7 @@ import {
   Store,
 } from "lucide-react";
 import { Artwork } from "@/components/Artwork";
-import { GoogleDeliveryMap } from "./GoogleDeliveryMap";
+import { DeliveryOverview, GoogleDeliveryMap } from "./GoogleDeliveryMap";
 import Link from "next/link";
 import { useState } from "react";
 import { deliveryDirections, validPoint, formatInr, type Order, type OrderStatus } from "@omino/shared";
@@ -62,12 +62,7 @@ export function LiveOrderTracker({
   const point = order.tracking?.riderCoords;
   const riderCoords = order.status === "out_for_delivery" && order.tracking?.riderLocationLive &&
     validPoint(point) ? point : null;
-  const osmUrl = riderCoords
-    ? `https://www.openstreetmap.org/export/embed.html?bbox=${[
-        riderCoords.lng - 0.015, riderCoords.lat - 0.012,
-        riderCoords.lng + 0.015, riderCoords.lat + 0.012,
-      ].join("%2C")}&layer=mapnik&marker=${riderCoords.lat}%2C${riderCoords.lng}`
-    : null;
+  const customer = order.tracking?.customerCoords;
 
   function handleDownloadReceipt() {
     const lines = [
@@ -197,7 +192,7 @@ export function LiveOrderTracker({
           </div>}
         </div>
 
-        {mapMode === "osm" && osmUrl && riderCoords ? (
+        {mapMode === "osm" && riderCoords ? (
           <div className="relative mt-2 overflow-hidden rounded-xl border border-[#E7ECF0] bg-zinc-100">
             {process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ? (
               <GoogleDeliveryMap
@@ -208,12 +203,7 @@ export function LiveOrderTracker({
                 live
               />
             ) : (
-              <iframe
-                title={`Live map for order ${order.id}`}
-                src={osmUrl}
-                className="h-52 w-full border-0"
-                loading="lazy"
-              />
+              <DeliveryOverview origin={riderCoords} destination={validPoint(customer) ? customer : undefined} />
             )}
             <div className="flex items-center justify-between bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-[#525C6A]">
               <a

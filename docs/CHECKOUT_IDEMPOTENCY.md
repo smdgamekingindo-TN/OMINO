@@ -15,7 +15,7 @@ Changing the address, coupon, tip or expected total with the same key
 returns HTTP 409. Failed validation or checkout does not reserve a key.
 
 Deploy the API and its migration **before** enabling the client changes.
-The customer web and Expo providers retain one UUID in memory after a
+The current web and Expo providers do not send checkout retry keys. Keep activation off until every Deplexo origin has been verified. The intended client behavior after activation is to retain one UUID in memory after a
 lost response. A manual retry of the same checkout uses the same UUID;
 there is no automatic resubmission. Different cart contents, address,
 coupon, tip, or quote generate a new key. Success and logout clear it.

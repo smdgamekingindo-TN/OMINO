@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { deliveryViewport } from "./deliveryViewport";
+
 type Point = { lat: number; lng: number };
 
 declare global {
@@ -11,7 +13,7 @@ declare global {
 
 // Compact, self-contained map icons: rider scooter, customer person, and store.
 // SVG data URLs avoid external image hosting and keep map markers consistent.
-function mapIcon(maps: any, kind: "rider" | "customer" | "store") {
+function iconUrl(kind: "rider" | "customer" | "store") {
   const color = kind === "rider" ? "#176B38" : kind === "customer" ? "#243D68" : "#6554D9";
   const glyph = kind === "rider"
     ? '<circle cx="10" cy="29" r="4" fill="none" stroke="white" stroke-width="2.5"/><circle cx="31" cy="29" r="4" fill="none" stroke="white" stroke-width="2.5"/><path d="M10 29h11l5-10h6l4 10M18 29l-5-11h9M26 19l-3-5h-5" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
@@ -19,7 +21,11 @@ function mapIcon(maps: any, kind: "rider" | "customer" | "store") {
       ? '<circle cx="21" cy="14" r="5" fill="white"/><path d="M11 32v-4c0-6 4-9 10-9s10 3 10 9v4" fill="white"/>'
       : '<path d="M10 18h22v17H10zM8 18l4-9h18l4 9z" fill="none" stroke="white" stroke-width="2.5"/><path d="M18 35V24h7v11" stroke="white" stroke-width="2" fill="none"/>';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="${color}" stroke="white" stroke-width="3"/><g transform="translate(1 1)">${glyph}</g></svg>`;
-  return { url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg), scaledSize: new maps.Size(44, 44), anchor: new maps.Point(22, 22) };
+  return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+}
+
+function mapIcon(maps: any, kind: "rider" | "customer" | "store") {
+  return { url: iconUrl(kind), scaledSize: new maps.Size(34, 34), anchor: new maps.Point(17, 17) };
 }
 
 let mapsLoader: Promise<any> | null = null;
@@ -180,6 +186,37 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
       <div ref={mapElement} className="h-60 w-full bg-[#EEF2F3]" aria-label="Delivery route map" />
       {routeInfo && !error && <div className="absolute inset-x-2 top-2 rounded-lg bg-white/95 px-3 py-2 text-center text-[11px] font-semibold text-[#176B38] shadow" role="status">Estimated route: {routeInfo}</div>}
       {error && <div className="absolute inset-x-2 bottom-2 rounded-lg bg-white/95 px-3 py-2 text-center text-[11px] font-semibold text-amber-800 shadow">{error}</div>}
+    </div>
+  );
+}
+
+// The hosted OSM iframe only supports a generic pin. Draw both icons in the
+// same coordinate space as the visible tiles, including after a resize.
+export function DeliveryOverview({origin, destination}: {origin: Point; destination?: Point}) {
+  const container = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const {tiles, rider, customer} = deliveryViewport(origin, destination, width, 240);
+  const close = customer && Math.hypot(customer.left - rider.left, customer.top - rider.top) < 34;
+  const riderLeft = !customer || rider.left <= customer.left;
+  return (
+    <div ref={container} className="relative overflow-hidden bg-slate-100" style={{height:240}}>
+      {width > 0 && <>
+        {tiles.map(tile => <img key={tile.key} src={tile.url} alt="" width={256} height={256}
+          className="absolute max-w-none" style={{left:tile.left, top:tile.top}} />)}
+        <img src={iconUrl("rider")} alt="Delivery rider" width={34} height={34}
+          className="absolute" style={{...rider, transform:close ? (riderLeft ? "translate(-100%,-50%)" : "translate(0,-50%)") : "translate(-50%,-50%)"}} />
+        {customer && <img src={iconUrl("customer")} alt="Customer delivery address" width={34} height={34}
+          className="absolute" style={{...customer, transform:close ? (riderLeft ? "translate(0,-50%)" : "translate(-100%,-50%)") : "translate(-50%,-50%)"}} />}
+      </>}
+      <a className="absolute bottom-0 right-0 bg-white/95 px-1 text-[11px] underline"
+        href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
     </div>
   );
 }
