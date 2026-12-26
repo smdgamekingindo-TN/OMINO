@@ -1,4 +1,5 @@
 "use client";
+import { DeliveryAreas, type Zone } from "@/components/DeliveryAreas";
 import { ShopEditor } from "@/components/ShopEditor";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -30,6 +31,7 @@ import {
 } from "@/lib/sound";
 
 type AdminTab =
+  | "areas"
   | "applications"
   | "orders"
   | "products"
@@ -73,6 +75,7 @@ type AdminCategory = Omit<Category, "children"> & { imageUrl?: string | null; ch
 const emptyBanner = { title: "", subtitle: "", tint: "#1f4d3a", emoji: "" };
 
 type OverviewPayload = {
+  serviceAreas?: {pincode:string;zones?:Zone[] | null}[];
   applications?: PartnerApplication[];
   stats: AdminStats;
   products: Product[];
@@ -763,6 +766,7 @@ export default function AdminPage() {
               { id: "coupons", label: `Coupons (${data?.coupons?.length ?? 0})` },
               { id: "claims", label: `Claims (${data?.claims?.filter((c) => c.status === "open").length ?? 0})` },
               { id: "notifications", label: "Broadcasts" },
+              { id: "areas", label: "Delivery areas" },
               { id: "shop", label: "Shop homepage" },
               { id: "banners", label: `Banners (${data?.banners.length ?? 0})` },
               { id: "refunds", label: `Refunds (${refunds.length})` },
@@ -1418,6 +1422,13 @@ export default function AdminPage() {
               </button>
             </form>
           </section>
+        ) : tab === "areas" ? (
+          data?.serviceAreas?.some(area=>area.pincode==="533001") ? (
+            <DeliveryAreas initial={data.serviceAreas.find(area=>area.pincode==="533001")?.zones ?? []} save={async zones=>{
+              await adminFetch("/admin/delivery-zones",{method:"PUT",body:JSON.stringify(zones)});
+              await loadOverview();
+            }}/>
+          ) : <p>Delivery areas require area management access and the Kakinada hub.</p>
         ) : tab === "shop" ? (
           <ShopEditor token={adminToken} />
         ) : tab === "banners" ? (

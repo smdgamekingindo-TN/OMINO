@@ -5,6 +5,10 @@
   "installCommand": "node --version",
   "rewrites": [
     {
+      "source": "/coverage/location",
+      "destination": "https://api.omino.services/serviceability"
+    },
+    {
       "source": "/coverage/:pin([0-9]{6})",
       "destination": "https://api.omino.services/serviceability?pincode=:pin"
     }

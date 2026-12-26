@@ -48,7 +48,7 @@ type OminoContextValue = {
   darkMode: boolean;
   toggleDarkMode: () => void;
   retryInit: () => Promise<void>;
-  checkPincode: (pincode: string) => Promise<Serviceability>;
+  checkPincode: (pincode: string, verified?: Serviceability) => Promise<Serviceability>;
   setItemQty: (productId: string, quantity: number) => Promise<void>;
   clearCart: () => Promise<void>;
   register: (email: string, password: string, name?: string) => Promise<{ devOtp?: string }>;
@@ -259,9 +259,9 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const checkPincode = useCallback(async (pin: string) => {
+  const checkPincode = useCallback(async (pin: string, verified?: Serviceability) => {
     const [res, homeRes] = await Promise.all([
-      api.serviceability(pin),
+      verified ?? api.serviceability(pin),
       api.home(pin).catch(() => null),
     ]);
     setPincode(pin);

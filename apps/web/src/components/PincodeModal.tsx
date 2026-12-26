@@ -1,4 +1,5 @@
 "use client";
+import { api } from "@/lib/api";
 import { useState } from "react";
 import { loadGoogleMaps } from "./GoogleDeliveryMap";
 import { useOmino } from "./OminoProvider";
@@ -17,6 +18,11 @@ export function PincodeModal({ open, onClose }: { open: boolean; onClose: () => 
           {enableHighAccuracy:true, maximumAge:0, timeout:15000}));
       if (coords.accuracy > 500) return setMessage("Enable precise location and try again.");
       setMessage("Checking your area…");
+      const match = await api.checkPoint({lat:coords.latitude,lng:coords.longitude});
+      if (match) {
+        await checkPincode(match.pincode,match);
+        return setMessage(match.message);
+      }
       const area = await resolveArea(coords);
       if (!area) return setMessage("Location found. Address lookup is temporarily unavailable.");
       if (area.outside) return setMessage("We currently deliver only in Kakinada, India.");
@@ -38,7 +44,7 @@ export function PincodeModal({ open, onClose }: { open: boolean; onClose: () => 
           <h2 className="text-lg font-extrabold text-[#14181F]">Delivery location</h2>
           <button type="button" onClick={onClose} aria-label="Close delivery location" className="rounded-lg px-2 py-1 text-sm font-semibold text-zinc-500 hover:bg-zinc-100">✕</button>
         </div>
-        <p role="status" className="my-4 text-sm text-zinc-700">{message || "Allow Google Maps or BigDataCloud to find your area and check delivery."}</p>
+        <p role="status" className="my-4 text-sm text-zinc-700">{message || "Check your location with OMINO. For postal coverage we use Google Maps or BigDataCloud."}</p>
         <button type="button" disabled={busy} onClick={locate} className="w-full rounded-xl bg-[#096B39] py-4 font-bold text-white disabled:opacity-60">{busy ? "Checking…" : "Check area"}</button>
       </div>
     </div>
@@ -47,7 +53,7 @@ export function PincodeModal({ open, onClose }: { open: boolean; onClose: () => 
 
 type Area = {outside:true} | {outside:false; pin:string};
 
-async function resolveArea(coords: GeolocationCoordinates): Promise<Area | null> {
+export async function resolveArea(coords: GeolocationCoordinates): Promise<Area | null> {
   const lat = Number(coords.latitude.toFixed(4));
   const lng = Number(coords.longitude.toFixed(4));
   if (process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY) {

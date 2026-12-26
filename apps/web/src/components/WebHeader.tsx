@@ -159,8 +159,8 @@ export function WebHeader({
               onClick={onOpenPincode}
               className="text-left transition hover:opacity-80"
             >
-              <div className="text-xs font-extrabold leading-tight text-[#1F1F1F] sm:text-sm">{serviceability?.city || "Check area"}</div>
-              <div className="text-[11px] text-[#666666] max-[380px]:hidden sm:text-xs">{serviceability?.serviceable ? pincode : "Check location"}</div>
+              <div className="text-xs font-extrabold leading-tight text-[#1F1F1F] sm:text-sm">{serviceability?.zoneName || serviceability?.city || "Check area"}</div>
+              <div className="text-[11px] text-[#666666] max-[380px]:hidden sm:text-xs">{serviceability?.serviceable ? (serviceability.zoneName ? "Delivery available" : pincode) : "Check location"}</div>
             </button>
           </div>
 

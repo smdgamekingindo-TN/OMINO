@@ -1,5 +1,5 @@
 import "./lib/catalog-cache.test";
-import { shopRevisions } from "./db/schema";
+import { serviceAreas, shopRevisions } from "./db/schema";
 import { defaultShop,localEnd,parseEnd,countdown,shopShelves } from "@omino/shared";
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
@@ -842,6 +842,39 @@ describe("OMINO API endpoints", () => {
     const checkout = (payload = checkoutPayload, headers = checkoutHeaders) => app.request("/orders", {
       method: "POST", headers, body: JSON.stringify(payload),
     });
+    // Scope this configuration change to the disposable local integration DB.
+    if (process.env.DATABASE_URL?.includes("@127.0.0.1:54329/omino")) {
+      const centre = {lat:16.989,lng:82.247};
+      const zone = {...centre,name:"Central",radiusKm:1};
+      const setZones = (zones:unknown) => app.request("/admin/delivery-zones",{
+        method:"PUT",headers:{"Content-Type":"application/json","X-Admin-Key":"omino-admin-2026"},
+        body:JSON.stringify(zones)
+      });
+      const probe = async (lat:number) => (await app.request("/serviceability",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...centre,lat})
+      })).json();
+      const patch = (deliveryPoint:unknown) => app.request("/addresses/"+address.id,{
+        method:"PATCH",headers:checkoutHeaders,
+        body:JSON.stringify({label:"Work",line1:"456 8th Main",pincode:"533001",deliveryPoint})
+      });
+      const [original] = await db.select().from(serviceAreas).where(eq(serviceAreas.pincode,"533001"));
+      try {
+        assert.equal((await app.request("/admin/delivery-zones",{method:"PUT",body:"[]"})).status,401);
+        assert.equal((await setZones([{...zone,radiusKm:0}])).status,400);
+        assert.equal((await setZones([zone,{...zone,name:"North",lat:17.05}])).status,200);
+        assert.equal((await probe(16.997)).serviceable,true);
+        assert.equal((await probe(16.999)).serviceable,false);
+        assert.equal((await probe(17.05)).zoneName,"North");
+        assert.equal((await (await app.request("/serviceability?pincode=533001")).json()).serviceable,false);
+        assert.equal((await checkout()).status,400);
+        assert.equal((await patch({...centre,lat:17.1})).status,400);
+        assert.equal((await patch(centre)).status,200);
+        assert.equal((await setZones([{...zone,lat:17.1}])).status,200);
+        assert.equal((await checkout()).status,400);
+      } finally {
+        await db.update(serviceAreas).set({zones:original.zones}).where(eq(serviceAreas.id,original.id));
+      }
+    }
     const preconditionFailure = await checkout({ ...checkoutPayload, expectedTotalPaise: confirmed.grandTotalPaise + 1 });
     assert.equal(preconditionFailure.status, 409);
     const [created, concurrent] = await Promise.all([checkout(), checkout()]);

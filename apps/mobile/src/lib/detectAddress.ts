@@ -16,15 +16,20 @@ export function describePlace(place: Location.LocationGeocodedAddress) {
   return { line1, line2, city, pin: /^[1-9]\d{5}$/.test(pin) ? pin : "", details: place.formattedAddress?.trim() || details };
 }
 
-export async function detectAddress() {
+export async function currentPoint() {
   const permission = await Location.requestForegroundPermissionsAsync();
   if (permission.status !== "granted") throw new Error("Allow location access or enter your address manually.");
   if (!(await Location.hasServicesEnabledAsync())) throw new Error("Turn on device location or enter your address manually.");
   const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
   if (coords.accuracy != null && coords.accuracy > 500) throw new Error("Enable precise location and try again.");
-  const places = await Location.reverseGeocodeAsync({ latitude: coords.latitude, longitude: coords.longitude });
+  return {lat:coords.latitude,lng:coords.longitude};
+}
+
+export async function detectAddress(point?: Awaited<ReturnType<typeof currentPoint>>) {
+  const deliveryPoint = point ?? await currentPoint();
+  const places = await Location.reverseGeocodeAsync({ latitude:deliveryPoint.lat, longitude:deliveryPoint.lng });
   const candidates = places.filter(place => !place.isoCountryCode || place.isoCountryCode.toUpperCase() === "IN").map(describePlace).filter(p => p.details);
   const best = candidates.find(p => p.pin && p.city) ?? candidates.find(p => p.pin) ?? candidates[0];
   if (!best) throw new Error("No address was found here. Enter it manually.");
-  return best;
+  return {...best,deliveryPoint};
 }

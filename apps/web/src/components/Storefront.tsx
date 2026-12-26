@@ -254,7 +254,6 @@ export function Storefront() {
         {serviceability && !serviceability.serviceable && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <div>
-              <span className="font-bold">{serviceability.pincode}:</span>{" "}
               {serviceability.message}
             </div>
             <button
@@ -262,7 +261,7 @@ export function Storefront() {
               onClick={() => setPincodeOpen(true)}
               className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-bold text-white"
             >
-              Switch pincode
+              Check area
             </button>
           </div>
         )}

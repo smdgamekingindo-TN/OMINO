@@ -78,6 +78,20 @@ export function createApiClient(options: ClientOptions) {
       }),
     subscribePass: () =>
       request<{ user: User }>("/pass/subscribe", { method: "POST" }),
+    checkPoint: async (point: {lat:number;lng:number}): Promise<Serviceability | null> => {
+      try {
+        const result = await request<Serviceability & {needsPincode?:boolean}>("/serviceability", {
+          method:"POST", body:JSON.stringify(point),
+        });
+        if (result.needsPincode) return null;
+        if (typeof result.serviceable !== "boolean") throw Error("Invalid delivery response");
+        return result;
+      } catch (error) {
+        // Older origins only support the postal check during rollout.
+        if (error instanceof ApiError && [404,405].includes(error.status)) return null;
+        throw error;
+      }
+    },
     serviceability: (pincode: string) =>
       request<Serviceability>(`/serviceability?pincode=${pincode}`),
     home: (pincode?: string) =>

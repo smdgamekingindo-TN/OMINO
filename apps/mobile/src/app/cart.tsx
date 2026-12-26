@@ -52,6 +52,7 @@ export default function CartScreen() {
   const [line1, setLine1] = useState("");
   const [line2, setLine2] = useState("");
   const [landmark, setLandmark] = useState("");
+  const [deliveryPoint,setDeliveryPoint] = useState<{lat:number;lng:number}>();
   const [addrPin, setAddrPin] = useState(pincode);
   const [addrCity, setAddrCity] = useState(serviceability?.city ?? "");
   const [addrError, setAddrError] = useState<string | null>(null);
@@ -64,8 +65,8 @@ export default function CartScreen() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setAddrPin(pincode);
-  }, [pincode]);
+    if (!deliveryPoint) setAddrPin(pincode);
+  }, [pincode,deliveryPoint]);
 
   useEffect(() => {
     if (addresses.length === 0) {
@@ -124,8 +125,10 @@ export default function CartScreen() {
   async function fillAddressFromLocation() {
     setAddrError(null);
     setLocatingAddress(true);
+    setDeliveryPoint(undefined);
     try {
       const address = await detectAddress();
+      setDeliveryPoint(address.deliveryPoint);
       setLine1(address.line1);
       setLine2(address.line2);
       setAddrCity(address.city);
@@ -135,7 +138,8 @@ export default function CartScreen() {
         setAddrError("Location found. Please enter the missing pincode.");
         return;
       }
-      const availability = await checkPincode(address.pin);
+      const match = await api.checkPoint(address.deliveryPoint);
+      const availability = await checkPincode(match?.pincode ?? address.pin,match ?? undefined);
       if (!address.city && availability.city) setAddrCity(availability.city);
       if (!availability.serviceable) setAddrError(availability.message || "OMINO is not serving this location yet.");
     } catch (e) {
@@ -150,17 +154,19 @@ export default function CartScreen() {
     setBusy(true);
     try {
       if (addrPin.trim().length !== 6) throw new Error("Enter a valid 6-digit pincode.");
-      const availability = await checkPincode(addrPin.trim());
+      const match = deliveryPoint ? await api.checkPoint(deliveryPoint) : null;
+      const availability = await checkPincode(match?.pincode ?? addrPin.trim(),match ?? undefined);
       if (!availability.serviceable) throw new Error(availability.message || "This pincode is outside the OMINO delivery area.");
       const addr = await saveAddress({
         label: label.trim() || "Home",
         line1: line1.trim(),
         line2: line2.trim(),
         landmark: landmark.trim(),
-        pincode: addrPin.trim(),
+        pincode: addrPin.trim(), deliveryPoint,
         city: addrCity.trim() || availability.city || "Kakinada",
       });
       setSelectedAddressId(addr.id);
+      setDeliveryPoint(undefined);
       setAddingAddr(false);
       setLine1("");
       setLine2("");
@@ -531,7 +537,7 @@ export default function CartScreen() {
               <View style={styles.card}>
                 <View style={styles.headerRow}>
                   <Text style={styles.cardTitle}>Delivering to</Text>
-                  <Pressable onPress={() => setAddingAddr((v) => !v)}>
+                  <Pressable onPress={() => {setDeliveryPoint(undefined); setAddingAddr((v) => !v);}}>
                     <Text style={styles.linkText}>
                       {addingAddr ? "Cancel" : "+ Add"}
                     </Text>

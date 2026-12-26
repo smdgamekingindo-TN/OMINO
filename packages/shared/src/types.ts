@@ -18,6 +18,8 @@ export type User = {
 };
 
 export type Serviceability = {
+  needsLocation?: boolean;
+  zoneName?: string;
   pincode: string;
   serviceable: boolean;
   city: string | null;

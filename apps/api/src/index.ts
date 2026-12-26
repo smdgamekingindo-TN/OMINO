@@ -5,6 +5,8 @@ import { enforceLimits } from "./lib/request-limits";
 import { catalogCache } from "./lib/catalog-cache";
 import { checkoutPricingEvents, pricingConfigHistory } from "./db/schema";
 import { z } from "zod";
+import { deliveryPointSchema } from "@omino/shared";
+import { matchZone, zonesSchema } from "./delivery-zones";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
@@ -209,7 +211,9 @@ app.use("*", (c, next) =>
 
 app.use("*", async (c,next) => {
   const origin=c.req.header("origin");
-  if (process.env.NODE_ENV==="production" && origin && !allowedOrigins.has(origin)
+  const companyCheck = c.req.method === "POST" && c.req.path === "/serviceability" &&
+    (origin === "https://omino.services" || origin === "https://www.omino.services");
+  if (!companyCheck && process.env.NODE_ENV==="production" && origin && !allowedOrigins.has(origin)
       && !["GET","HEAD","OPTIONS"].includes(c.req.method)) {
     return c.json({error:"Untrusted request origin"},403);
   }
@@ -398,6 +402,7 @@ function formatOrder(
   // admin overview resilient instead of crashing the entire dashboard.
   const address = existingAddress ?? {
     id: order.addressId,
+    deliveryPoint: null,
     label: "Address unavailable",
     line1: "Address unavailable",
     line2: "",
@@ -1208,13 +1213,39 @@ app.get("/art/:file", async (c) => {
   });
 });
 
+// One launch hub can serve several overlapping circles, including across postal boundaries.
+async function coverage(pin?: string, point?: {lat:number;lng:number} | null, executor: Pick<typeof db,"select"> = db) {
+  const rows = await executor.select().from(serviceAreas)
+    .where(inArray(serviceAreas.pincode, pin && pin !== "533001" ? ["533001",pin] : ["533001"]));
+  const hub = rows.find(row => row.pincode === "533001");
+  if (hub?.zones?.length) {
+    const zone = point && matchZone(hub.zones,point);
+    return {area: zone ? hub : undefined, radius:true, name:zone?.name};
+  }
+  return {area:rows.find(row => row.pincode === pin), radius:false, name:undefined};
+}
+
+function coverageError(radius:boolean, hasPoint:boolean) {
+  if (!radius) return "This pincode is not serviceable";
+  return hasPoint ? "Outside the current delivery radius." : "Use current location on your delivery address to check coverage.";
+}
+
+app.post("/serviceability", async c => {
+  c.header("Cache-Control","no-store");
+  const point = deliveryPointSchema.parse(await c.req.json());
+  const {area,radius,name} = await coverage(undefined,point);
+  if (!radius) return c.json({needsPincode:true});
+  return c.json({pincode:"533001", serviceable:!!area, zoneName:name,
+    city:area?.city ?? null, etaMinutes:area?.etaMinutes ?? null,
+    message:area ? "We deliver to " + name + "." : coverageError(true,true)});
+});
+
 app.get("/serviceability", async (c) => {
+  c.header("Cache-Control","no-store");
   const pincode = pincodeSchema.parse(c.req.query("pincode"));
-  const [area] = await db
-    .select()
-    .from(serviceAreas)
-    .where(eq(serviceAreas.pincode, pincode))
-    .limit(1);
+  const {area,radius} = await coverage(pincode);
+  if (radius) return c.json({pincode, serviceable:false, needsLocation:true, city:null, etaMinutes:null,
+    message:"Check your current location to confirm delivery."});
   if (!area) {
     return c.json({
       pincode,
@@ -1421,12 +1452,8 @@ app.get("/addresses", async (c) => {
 app.post("/addresses", async (c) => {
   const user = requireUser(c.get("user"));
   const body = addressInputSchema.parse(await c.req.json());
-  const [area] = await db
-    .select()
-    .from(serviceAreas)
-    .where(eq(serviceAreas.pincode, body.pincode))
-    .limit(1);
-  if (!area) return c.json({ error: "This pincode is not serviceable" }, 400);
+  const {area,radius} = await coverage(body.pincode,body.deliveryPoint);
+  if (!area) return c.json({error:coverageError(radius,!!body.deliveryPoint)},400);
   const [address] = await db
     .insert(addresses)
     .values({ ...body, userId: user.id, city: area.city })
@@ -1443,15 +1470,11 @@ app.patch("/addresses/:id", async (c) => {
     .where(and(eq(addresses.id, resourceId.parse(c.req.param("id"))), eq(addresses.userId, user.id)))
     .limit(1);
   if (!existing) return c.json({ error: "Address not found" }, 404);
-  const [area] = await db
-    .select()
-    .from(serviceAreas)
-    .where(eq(serviceAreas.pincode, body.pincode))
-    .limit(1);
-  if (!area) return c.json({ error: "This pincode is not serviceable" }, 400);
+  const {area,radius} = await coverage(body.pincode,body.deliveryPoint);
+  if (!area) return c.json({error:coverageError(radius,!!body.deliveryPoint)},400);
   const [address] = await db
     .update(addresses)
-    .set({ ...body, city: area.city })
+    .set({ ...body, deliveryPoint:body.deliveryPoint ?? null, city: area.city })
     .where(eq(addresses.id, existing.id))
     .returning();
   return c.json({ address: toAddress(address) });
@@ -1596,12 +1619,8 @@ app.post("/orders", async (c) => {
       .limit(1);
     if (!address) throw Object.assign(new Error("Address not found"), { status: 404 });
 
-    const [area] = await tx
-      .select()
-      .from(serviceAreas)
-      .where(eq(serviceAreas.pincode, address.pincode))
-      .limit(1);
-    if (!area) throw Object.assign(new Error("Address pincode is not serviceable"), { status: 400 });
+    const {area,radius} = await coverage(address.pincode,address.deliveryPoint,tx);
+    if (!area) throw Object.assign(new Error(coverageError(radius,!!address.deliveryPoint)), { status: 400 });
 
     const cart = await readCart(cartId, tx);
     if (!cart.items.length) throw Object.assign(new Error("Cart is empty"), { status: 400 });
@@ -2644,6 +2663,14 @@ app.delete("/admin/banners/:id", async (c) => {
   await requireAdmin(c, "catalog:write");
   await db.delete(banners).where(eq(banners.id, resourceId.parse(c.req.param("id"))));
   return c.json({ ok: true });
+});
+
+app.put("/admin/delivery-zones", async c => {
+  await requireAdmin(c, "areas:write");
+  const zones = zonesSchema.parse(await c.req.json());
+  const [hub] = await db.update(serviceAreas).set({zones}).where(eq(serviceAreas.pincode,"533001")).returning();
+  if (!hub) return c.json({error:"Kakinada delivery hub unavailable"},409);
+  return c.json({zones:hub.zones});
 });
 
 app.post("/admin/service-areas", async (c) => {
@@ -4122,12 +4149,13 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
       .where(and(eq(riders.id, body.riderId), eq(riders.isActive, true)))
       .limit(1);
     if (!rider) return c.json({ error: "Active rider not found" }, 404);
-    const [destination] = await db.select({ pincode: addresses.pincode })
+    const [destination] = await db.select({ pincode: addresses.pincode, point:addresses.deliveryPoint })
       .from(orders)
       .innerJoin(addresses, eq(orders.addressId, addresses.id))
       .where(eq(orders.id, orderId))
       .limit(1);
-    if (!destination || rider.pincode !== destination.pincode) {
+    if (!destination || (rider.pincode !== destination.pincode &&
+      !(destination.point && (await coverage(destination.pincode,destination.point)).area?.pincode === rider.pincode))) {
       return c.json({ error: "Rider is not assigned to this delivery area" }, 409);
     }
   }

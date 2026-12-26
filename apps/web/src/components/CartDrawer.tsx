@@ -13,6 +13,7 @@ import {
   type DynamicCoupon,
 } from "@omino/shared";
 import { api } from "@/lib/api";
+import { resolveArea } from "./PincodeModal";
 import { useOmino } from "./OminoProvider";
 
 export function CartDrawer({
@@ -65,6 +66,7 @@ export function CartDrawer({
   const [addrLine1, setAddrLine1] = useState("");
   const [addrLine2, setAddrLine2] = useState("");
   const [addrLandmark, setAddrLandmark] = useState("");
+  const [deliveryPoint, setDeliveryPoint] = useState<{lat:number;lng:number}>();
   const [addrPincode, setAddrPincode] = useState(pincode);
   const [addrBusy, setAddrBusy] = useState(false);
   const [addrError, setAddrError] = useState<string | null>(null);
@@ -203,12 +205,14 @@ export function CartDrawer({
       line2: addrLine2.trim(),
       landmark: addrLandmark.trim(),
       pincode: addrPincode.trim(),
-      city: serviceability?.city ?? "Bengaluru",
+      city: serviceability?.city ?? "Kakinada",
+      deliveryPoint,
     };
     try {
       const saved = editingAddressId
         ? await editAddress(editingAddressId, payload)
         : await saveAddress(payload);
+      setDeliveryPoint(undefined);
       setSelectedAddressId(saved.id);
       setAddingAddress(false);
       setEditingAddressId(null);
@@ -740,6 +744,7 @@ export function CartDrawer({
                     <button
                       type="button"
                       onClick={() => {
+                        setDeliveryPoint(undefined);
                         setAddingAddress((v) => !v);
                         setEditingAddressId(null);
                         setAddrLabel("Home");
@@ -756,6 +761,25 @@ export function CartDrawer({
 
                   {addingAddress || addresses.length === 0 ? (
                     <form onSubmit={handleSaveAddress} className="space-y-2.5">
+                      <button type="button" disabled={addrBusy} className="w-full rounded-xl bg-green-50 py-3 text-sm font-bold text-green-800"
+                        onClick={async () => {
+                          setAddrError(null);
+                          setDeliveryPoint(undefined);
+                          setAddrBusy(true);
+                          try {
+                            const {coords} = await new Promise<GeolocationPosition>((ok,fail) =>
+                              navigator.geolocation.getCurrentPosition(ok,fail,{enableHighAccuracy:true,maximumAge:0,timeout:15000}));
+                            if (coords.accuracy > 500) throw Error("Enable precise location and try again.");
+                            const point = {lat:coords.latitude,lng:coords.longitude};
+                            const match = await api.checkPoint(point);
+                            if (match && !match.serviceable) throw Error(match.message);
+                            const postal = await resolveArea(coords);
+                            if (postal && !postal.outside) setAddrPincode(postal.pin);
+                            setDeliveryPoint(point);
+                          } catch (e) {
+                            setAddrError(e instanceof Error ? e.message : "Allow location access and try again.");
+                          } finally { setAddrBusy(false); }
+                        }}>{deliveryPoint ? "Delivery location attached · Refresh" : "Use current location for delivery"}</button>
                       <div className="grid grid-cols-2 gap-2">
                         <input
                           type="text"
@@ -771,7 +795,7 @@ export function CartDrawer({
                           onChange={(e) =>
                             setAddrPincode(e.target.value.replace(/\D/g, ""))
                           }
-                          placeholder="Pincode (560034)"
+                          placeholder="Delivery PIN"
                           className="rounded-xl border border-zinc-300 px-3 py-2 text-xs focus:border-[#0C831F] focus:outline-none"
                         />
                       </div>
@@ -844,6 +868,7 @@ export function CartDrawer({
                             type="button"
                             onClick={() => {
                               setEditingAddressId(addr.id);
+                              setDeliveryPoint(undefined);
                               setAddingAddress(true);
                               setAddrLabel(addr.label);
                               setAddrLine1(addr.line1);

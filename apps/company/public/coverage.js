@@ -2,12 +2,12 @@ const form = document.querySelector("#coverage");
 const result = form.querySelector("output");
 const button = form.querySelector("button");
 
-async function readJSON(url, timeout = 8000) {
+async function readJSON(url, timeout = 8000, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(url, {
-      signal: controller.signal, cache: "no-store", credentials: "omit",
+      ...options, signal: controller.signal, cache: "no-store", credentials: "omit",
       referrerPolicy: "strict-origin",
     });
     if (!response.ok) throw Error();
@@ -58,6 +58,18 @@ async function checkArea(event) {
       return;
     }
     result.textContent = "Checking delivery at your location…";
+    // Older origins only know postal coverage. A radius-aware origin also
+    // refuses postal-only confirmation when zones are active.
+    const match = await readJSON("/coverage/location", 15000, {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({lat:coords.latitude,lng:coords.longitude}),
+    }).catch(() => null);
+    if (typeof match?.serviceable === "boolean") {
+      result.textContent = match.serviceable
+        ? "We deliver to " + match.zoneName + " in about " + match.etaMinutes + " min."
+        : "You’re outside our current delivery areas.";
+      return;
+    }
     const area = await findArea(coords);
     if (area?.outside) {
       result.textContent = "We currently deliver only in Kakinada, India.";
@@ -69,6 +81,7 @@ async function checkArea(event) {
     }
     const data = await readJSON("/coverage/" + area.pin, 30000);
     if (data.pincode !== area.pin || typeof data.serviceable !== "boolean") throw Error();
+    if (data.needsLocation) throw Error();
     const name = area.name || data.city || "your area";
     result.textContent = data.serviceable
       ? "We deliver to " + name + (data.etaMinutes ? " in about " + data.etaMinutes + " min." : ".")

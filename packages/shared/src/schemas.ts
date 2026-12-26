@@ -23,7 +23,9 @@ export const loginSchema = z.object({ email: emailSchema, password: z.string().m
 export const forgotPasswordSchema = z.object({ email: emailSchema });
 export const resetPasswordSchema = z.object({ token: z.string().min(32).max(256), password: z.string().min(10).max(128) });
 
+export const deliveryPointSchema = z.object({lat:z.number().min(-90).max(90), lng:z.number().min(-180).max(180)});
 export const addressInputSchema = z.object({
+  deliveryPoint: deliveryPointSchema.optional(),
   label: z.string().min(1).max(40).default("Home"),
   line1: z.string().min(3).max(120),
   line2: z.string().max(120).optional().default(""),

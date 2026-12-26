@@ -66,6 +66,7 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
 });
 
 export const serviceAreas = pgTable("service_areas", {
+  zones: jsonb("zones").$type<{name:string; lat:number; lng:number; radiusKm:number}[]>(),
   id: uuid("id").defaultRandom().primaryKey(),
   pincode: text("pincode").notNull().unique(),
   city: text("city").notNull(),
@@ -74,6 +75,7 @@ export const serviceAreas = pgTable("service_areas", {
 });
 
 export const addresses = pgTable("addresses", {
+  deliveryPoint: jsonb("delivery_point").$type<{lat:number; lng:number}>(),
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id")
     .notNull()

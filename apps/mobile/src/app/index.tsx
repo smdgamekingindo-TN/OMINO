@@ -2,7 +2,7 @@ import { Artwork, Icon } from "@/components/Artwork";
 import { LoadingMark } from "@/components/Motion";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { detectAddress } from "../lib/detectAddress";
+import { currentPoint, detectAddress } from "../lib/detectAddress";
 import {
   Alert,
   Modal,
@@ -168,7 +168,14 @@ export default function HomeScreen() {
     setDetected(null);
     setLocationMessage("");
     try {
-      const address = await detectAddress();
+      const point = await currentPoint();
+      const match = await api.checkPoint(point);
+      if (match) {
+        await checkPincode(match.pincode,match);
+        setLocationMessage(match.message);
+        return;
+      }
+      const address = await detectAddress(point);
       setDetected(address);
 
       if (!address.pin) {
@@ -201,9 +208,9 @@ export default function HomeScreen() {
           </View>
           <View style={styles.headerActions}>
             <Pressable onPress={() => setPincodeOpen(true)} style={styles.cityBtn}>
-              <Text numberOfLines={1} style={styles.cityName}>{here?.city || serviceability?.city || "Delivery location"}</Text>
+              <Text numberOfLines={1} style={styles.cityName}>{serviceability?.zoneName || here?.city || serviceability?.city || "Delivery location"}</Text>
               <Text style={styles.citySub} numberOfLines={1}>
-                {here?.line1 || home?.storeName || "OMINO"} · {pincode}
+                {serviceability?.zoneName ? "Delivery available" : serviceability?.needsLocation ? "Check area" : here?.line1 || home?.storeName || "OMINO"}
               </Text>
             </Pressable>
             <Pressable onPress={() => setNotifOpen(true)} style={styles.notificationButton} accessibilityRole="button" accessibilityLabel="Notifications">
@@ -281,7 +288,7 @@ export default function HomeScreen() {
         {serviceability && !serviceability.serviceable && (
           <View style={styles.warnBox}>
             <Text style={styles.warnText}>
-              <Text style={{ fontWeight: "800" }}>{serviceability.pincode}:</Text> {serviceability.message}
+              {serviceability.message}
             </Text>
             <Pressable onPress={() => setPincodeOpen(true)} style={styles.warnBtn}>
               <Text style={styles.warnBtnText}>Check area</Text>
@@ -573,12 +580,12 @@ export default function HomeScreen() {
               </Pressable>
             </View>
             <View style={styles.pinInfoBox}>
-              <Text style={styles.pinInfoCity}>{here?.city || serviceability?.city || "Delivery location"}</Text>
-              <Text style={styles.pinInfoPin}>{pincode}</Text>
+              <Text style={styles.pinInfoCity}>{serviceability?.zoneName || here?.city || serviceability?.city || "Delivery location"}</Text>
+              {!serviceability?.zoneName && !serviceability?.needsLocation && <Text style={styles.pinInfoPin}>{pincode}</Text>}
               <Text style={styles.pinInfoText}>
                 {serviceability?.serviceable
                   ? "OMINO delivery is available in this area."
-                  : "OMINO is preparing delivery for this area."}
+                  : serviceability?.message || "Check your location for delivery."}
               </Text>
             </View>
             <Pressable onPress={useCurrentLocation} disabled={locating} style={styles.locationBtn}>
