@@ -15,22 +15,29 @@ export function createGateway(env, agent = new https.Agent({keepAlive:true, maxS
       throw Error('Use HTTPS backend origins only');
     return u.origin;
   });
-  const targets = [...new Set(origins)].map(origin => ({origin, retryAt:0}));
+  const targets = [...new Set(origins)].map(origin => ({origin, retryAt:0, failures:0, probing:false}));
   if (!targets.length) throw Error('BACKEND_URLS is required');
   const interval = Number(env.HEALTH_CHECK_INTERVAL_MS || 0);
   if (!Number.isInteger(interval) || (interval !== 0 && (interval < 60000 || interval > 2147483647)))
     throw Error('Invalid HEALTH_CHECK_INTERVAL_MS');
   let cursor = 0;
   const available = () => targets.filter(t => t.retryAt <= Date.now());
-  function fail(t) { t.retryAt = Date.now() + 30000; }
+  function fail(t) { t.failures++; t.retryAt = Date.now() + 30000; }
 
   function probe(t) {
+    if (t.probing) return;
+    t.probing = true;
+    const failures = t.failures;
     const check = https.get(t.origin + '/health', {agent, signal:AbortSignal.timeout(90000)}, response => {
       response.resume();
       response.on('error', () => fail(t));
-      if (response.statusCode === 200) t.retryAt = 0;
-      else fail(t);
+      response.once('end', () => {
+        if (!response.complete || response.statusCode !== 200) return fail(t);
+        // A slow probe must not clear a more recent request failure.
+        if (failures === t.failures) t.retryAt = 0;
+      });
     });
+    check.once('close', () => { t.probing = false; });
     check.on('error', () => fail(t));
   }
 
@@ -74,7 +81,10 @@ export function createGateway(env, agent = new https.Agent({keepAlive:true, maxS
       else reject(502);
     });
     upstream.on('response', response => {
-      response.on('error', () => res.destroy());
+      response.on('error', () => {
+        if (!cancelled && !res.destroyed) fail(target);
+        res.destroy();
+      });
       if ([502,503,504].includes(response.statusCode)) fail(target);
       if (ws) {
         response.resume();

@@ -109,3 +109,49 @@ test('a client disconnect does not eject the backend', {timeout:5000}, async t =
   await closed;
   assert.equal((await fetch(url + '/gateway-ready')).status,200);
 });
+
+test('a truncated checkout response ejects the origin without replaying the write', {timeout:5000}, async t => {
+  const calls = [];
+  const broken = https.createServer(tls, (req, res) => {
+    calls.push(req.method);
+    req.resume();
+    res.writeHead(200, {'content-length':100});
+    res.write('partial', () => res.socket.end());
+  });
+  const url = await gateway(t, ['https://' + await listen(t, broken)]);
+  await assert.rejects(async () => {
+    const result = await fetch(url + '/checkout', {method:'POST', body:'order'});
+    await result.text();
+  });
+  assert.equal((await fetch(url + '/gateway-ready')).status, 503);
+  assert.equal((await fetch(url + '/checkout')).status, 503);
+  assert.deepEqual(calls, ['POST']);
+});
+
+test('a pending health check cannot undo a newer failure', {timeout:5000}, async t => {
+  let tick, probes = 0;
+  const pending = Promise.withResolvers();
+  const backend = https.createServer(tls, (req, res) => {
+    if (req.url !== '/health') return res.writeHead(503).end();
+    probes++;
+    res.writeHead(200);
+    res.write('ok');
+    pending.resolve(res);
+  });
+  const origin = 'https://' + await listen(t, backend);
+  const mock = t.mock.method(globalThis, 'setInterval', fn => {
+    tick = fn;
+    return {unref() {}};
+  });
+  const url = await gateway(t, [origin], {HEALTH_CHECK_INTERVAL_MS:'60000'});
+  mock.mock.restore();
+  tick();
+  const probe = await pending.promise;
+  tick();
+  assert.equal((await fetch(url)).status, 503);
+  probe.end();
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await fetch(url + '/gateway-ready')).status, 503);
+  }
+  assert.equal(probes, 1);
+});
