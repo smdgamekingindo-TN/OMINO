@@ -482,6 +482,7 @@ export default function RiderPanelPage() {
                 </div>
 
                 {order.status==="out_for_delivery"&&<div className="my-3 grid gap-3">
+                  {target&&<strong>{order.tracking?.customerLive?"Customer live location":"Saved delivery pin"}</strong>}
                   {target ? (live&&lastGps?<DeliveryOverview key={order.id} origin={lastGps} destination={target}/>:<p>Start GPS for in-app directions.</p>):<p className="text-xs">Address only · No GPS destination was shared.</p>}
                   <label className="text-sm font-bold">Delivery OTP
                     <input className="mt-1 w-full rounded-xl border p-3 tracking-widest" inputMode="numeric" placeholder="6 digits" value={codes[order.id]??""} onChange={e=>setCodes({...codes,[order.id]:e.target.value.replace(/\D/g,"").slice(0,6)})}/>

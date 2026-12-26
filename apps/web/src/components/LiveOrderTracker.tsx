@@ -196,10 +196,11 @@ export function LiveOrderTracker({
           </div>}
         </div>
 
+        {order.status==="out_for_delivery"&&customer&&<MeetingPoint key={order.id} id={order.id}/>}
         {order.deliveryOtp && order.status==="out_for_delivery" && <div className="my-3 rounded-xl bg-white p-3 text-sm text-emerald-950">Delivery OTP <strong className="text-lg tracking-widest">{order.deliveryOtp}</strong><p>Share only when the order is in your hands.</p></div>}
         {mapMode === "osm" && riderCoords ? (
           <div className="relative mt-2 overflow-hidden rounded-xl border border-[#E7ECF0] bg-zinc-100">
-            <DeliveryOverview origin={riderCoords} destination={validPoint(customer) ? customer : undefined} />
+            <DeliveryOverview key={order.id} origin={riderCoords} destination={validPoint(customer) ? customer : undefined} />
             <div className="bg-white px-3 py-2 text-xs text-slate-700">
               <span>
                 <MapPin aria-hidden className="inline-block align-middle" size="1.1em" /> {order.address.label} ({order.address.pincode})
@@ -465,4 +466,28 @@ export function LiveOrderTracker({
       </div>
     </div>
   );
+}
+
+function MeetingPoint({id}:{id:string}){
+  const [on,setOn]=useState(false);
+  const [notice,setNotice]=useState("");
+  useEffect(()=>{
+    if(!on)return;
+    let active=true;
+    let pending=Promise.resolve();
+    function stop(reason:string){if(active){setNotice(reason);setOn(false)}}
+    function send(){
+      if(!navigator.geolocation)return stop("GPS unavailable");
+      navigator.geolocation.getCurrentPosition(pos=>{
+        if(!active)return;
+        pending=api.sharePosition(id,{lat:pos.coords.latitude,lng:pos.coords.longitude}).then(()=>{
+          if(active)setNotice("Sharing with the assigned rider while this view is open.");
+        }).catch(e=>stop(e instanceof Error?e.message:"Sharing failed"));
+      },()=>stop("Allow location access to share."),{enableHighAccuracy:true,timeout:10000});
+    }
+    send();
+    const timer=setInterval(send,15000);
+    return ()=>{active=false;clearInterval(timer);void pending.then(()=>api.sharePosition(id,null)).catch(()=>{})};
+  },[id,on]);
+  return <div className="my-2 text-xs"><button type="button" className="rounded-xl border bg-white p-3 font-bold" onClick={()=>{setNotice("");setOn(!on)}}>{on?"Stop sharing":"Share my live GPS with rider"}</button> {notice||"Optional · Within 250 m of your pin"}</div>
 }

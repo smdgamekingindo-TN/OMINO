@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Linking,
+
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,7 +15,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
-import { deliveryDirections, validPoint, formatInr, type OrderStatus } from "@omino/shared";
+import { DeliveryMap,SharePosition } from "@/components/DeliveryMap";
+import { validPoint, formatInr, type OrderStatus } from "@omino/shared";
 import { useOmino } from "@/context/OminoContext";
 import { api } from "@/lib/api";
 
@@ -375,22 +376,12 @@ export default function OrdersScreen() {
                 <View style={styles.mapBox}>
                   <View style={styles.mapLabels}>
                     <Text style={styles.mapPoint}><Icon name="Store" size={12} /> Store</Text>
-                    {order.status === "out_for_delivery" && order.tracking?.riderLocationLive && validPoint(order.tracking.riderCoords) && (
-                      <Pressable
-                        onPress={() => {
-                          const c = order.tracking?.riderCoords;
-                          if (!validPoint(c)) return;
-                          const url = deliveryDirections(order.address, order.tracking?.customerCoords, c);
-                          Linking.openURL(url).catch(() => Alert.alert("Could not open Google Maps", "Check your maps app and try again."));
-                        }}
-                      >
-                        <Text style={styles.openMapLink}><Icon name="Map" size={12} /> View route →</Text>
-                      </Pressable>
-                    )}
                     <Text style={styles.mapPoint}>
                       <Icon name="Pin" size={12} /> {order.address.label}
                     </Text>
                   </View>
+                  {order.status==="out_for_delivery"&&order.tracking?.customerCoords&&<SharePosition id={order.id}/>}
+                  {order.status==="out_for_delivery"&&order.tracking?.riderLocationLive&&validPoint(order.tracking.riderCoords)&&<DeliveryMap start={order.tracking.riderCoords} end={order.tracking.customerCoords}/>}
                   <Text style={styles.locationStatus}>
                     {order.status === "out_for_delivery"
                       ? order.tracking?.riderLocationLive

@@ -92,8 +92,6 @@ type OverviewPayload = {
 const ORDER_STATUSES: OrderStatus[] = [
   "placed",
   "packing",
-  "out_for_delivery",
-  "delivered",
   "cancelled",
 ];
 
@@ -924,7 +922,7 @@ export default function AdminPage() {
                           Rider: {order.tracking?.rider.name ?? "Auto"}
                         </option>
                         {(data?.riders ?? [])
-                          .filter((r) => r.isActive)
+                          .filter((r) => r.isActive && !("paused" in r && r.paused))
                           .map((r) => (
                             <option key={r.id} value={r.id}>
                               Assign {r.name} ({r.pincode})

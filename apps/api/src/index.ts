@@ -1809,6 +1809,21 @@ app.get("/orders/:id", async (c) => {
   return c.json({ order: {...await serializeOrder(row.id,row),deliveryOtp:row.statusOverride==="out_for_delivery"?row.deliveryOtp:undefined} });
 });
 
+// A nearby meeting point is temporary. Never change the paid destination or distance quote.
+app.post("/orders/:id/meeting-point",async c=>{
+  const user=requireUser(c.get("user"));
+  const id=resourceId.parse(c.req.param("id"));
+  const {point}=z.object({point:deliveryPointSchema.nullable()}).parse(await c.req.json());
+  const scope=and(eq(orders.id,id),eq(orders.userId,user.id),eq(orders.statusOverride,"out_for_delivery"),isNull(orders.cancelledAt));
+  const [row]=await db.select({destination:orders.destination}).from(orders).where(scope);
+  const pin=row?.destination?.deliveryPoint;
+  if(!pin)return c.json({error:"A GPS delivery address is required."},409);
+  if(point && Math.hypot(point.lat-pin.lat,(point.lng-pin.lng)*Math.cos(pin.lat*Math.PI/180))*111320>250)
+    return c.json({error:"Share only within 250 m of your delivery pin."},400);
+  await db.update(orders).set({meetingPoint:point?{...point,at:Date.now()}:null}).where(scope);
+  return c.json({ok:true});
+});
+
 app.post("/orders/:id/rider-review", async c=>{
   const user=requireUser(c.get("user"));
   const id=resourceId.parse(c.req.param("id"));
@@ -3293,7 +3308,11 @@ app.get("/rider/orders", async (c) => {
       const source = orderById.get(order.id);
       const customer = source ? customersById.get(source.userId) : undefined;
       const merchantReady = (portionsByOrder.get(order.id) ?? []).every((portion) => portion.status === "completed");
-      serialized.push({ ...order, merchantReady, customerPhone: source?.recipientPhone ?? customer?.phone ?? "unknown", customerName: source?.recipientName ?? customer?.name ?? null });
+      if(order.status==="out_for_delivery"&&order.tracking&&source?.meetingPoint&&Date.now()-source.meetingPoint.at<45000){
+        order.tracking.customerCoords={lat:source.meetingPoint.lat,lng:source.meetingPoint.lng};
+        order.tracking.customerLive=true;
+      }
+      serialized.push({ ...order, merchantReady, customerPhone: order.status==="delivered"?"":source?.recipientPhone ?? customer?.phone ?? "unknown", customerName: order.status==="delivered"?null:source?.recipientName ?? customer?.name ?? null });
     }
   }
   return c.json({ orders: serialized, isOnline: rider.isOnline, ...metadata });
@@ -3341,11 +3360,11 @@ app.patch("/rider/orders/:id/status", async (c) => {
     .set(body.status === "delivered" && row.paymentMethod === "cod"
       ? {
           statusOverride: body.status,
-          deliveryOtp:null, codCollectedAt: new Date(),
+          meetingPoint:null,deliveryOtp:null, codCollectedAt: new Date(),
           codCollectedAmountPaise: row.grandTotalPaise,
           codCollectedByRiderId: rider.id,
         }
-      : { statusOverride: body.status, deliveryOtp: body.status==="delivered"?null:String(randomInt(100000,1000000)) })
+      : { statusOverride: body.status, meetingPoint:null, deliveryOtp: body.status==="delivered"?null:String(randomInt(100000,1000000)) })
     .where(and(
       eq(orders.id, row.id),
       eq(orders.assignedRiderId, rider.id),
@@ -3785,7 +3804,7 @@ app.get("/rider/requests", async (c) => {
   const rider = await requireRider(c);
   const rows = await db.select().from(customRequests)
     .where(or(
-      ...(rider.isOnline ? [and(eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode))] : []),
+      ...(rider.isOnline && !rider.paused ? [and(eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode))] : []),
       eq(customRequests.assignedRiderPhone, rider.phone),
     ))
     .orderBy(desc(customRequests.createdAt)).limit(40);
@@ -3802,7 +3821,7 @@ app.get("/rider/requests", async (c) => {
 
 app.patch("/rider/requests/:id/accept", async (c) => {
   const rider = await requireRider(c);
-  if (!rider.isOnline) {
+  if (!rider.isOnline || rider.paused) {
     return c.json({ error: "Go online before accepting new custom requests" }, 409);
   }
   const id = resourceId.parse(c.req.param("id"));

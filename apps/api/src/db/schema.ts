@@ -263,6 +263,7 @@ export const orders = pgTable("orders", {
   recipientPhone: text("recipient_phone"),
   riderStars: integer("rider_stars"),
   riderReview: text("rider_review"),
+  meetingPoint:jsonb("meeting_point").$type<{lat:number;lng:number;at:number}>(),
   gpsAt: timestamp("gps_at", {withTimezone:true}),
   destination: jsonb("destination").$type<typeof addresses.$inferSelect>(),
 

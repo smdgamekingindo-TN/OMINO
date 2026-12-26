@@ -1624,7 +1624,7 @@ describe("OMINO API endpoints", () => {
     const riderCheckout = await app.request("/orders", {
       method: "POST",
       headers: checkoutHeaders,
-      body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
+      body: JSON.stringify({ addressId: address.id, paymentMethod: "cod",recipient:{name:"Recipient",phone:"9876543210"} }),
     });
     assert.equal(riderCheckout.status, 200);
     const { order: riderOrder } = await riderCheckout.json() as { order: { id: string; bill: { grandTotalPaise: number } } };
@@ -1689,6 +1689,9 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(assignedRiderOrders.status, 200);
     const assignedRiderOrdersBody = (await assignedRiderOrders.json()) as { orders: { id: string }[] };
+    const contact=assignedRiderOrdersBody.orders.find(entry=>entry.id===riderOrder.id) as {customerName?:string;customerPhone?:string}|undefined;
+    assert.equal(contact?.customerName,"Recipient");
+    assert.equal(contact?.customerPhone,"9876543210");
     assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === riderOrder.id));
 
     const riderPage = await app.request("/rider/orders?limit=1&offset=0", {

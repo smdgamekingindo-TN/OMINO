@@ -13,3 +13,4 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS destination jsonb;
 ALTER TABLE riders ALTER COLUMN rating SET DEFAULT 'Not rated';
 UPDATE riders SET rating='Not rated' WHERE rating='4.9★' AND NOT EXISTS (SELECT 1 FROM orders WHERE assigned_rider_id=riders.id AND rider_stars IS NOT NULL);
 UPDATE orders SET delivery_otp=(100000+abs(hashtextextended(gen_random_uuid()::text,0)%900000))::text WHERE status_override='out_for_delivery' AND delivery_otp IS NULL;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS meeting_point jsonb;

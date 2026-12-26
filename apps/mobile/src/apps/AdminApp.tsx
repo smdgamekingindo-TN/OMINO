@@ -22,7 +22,7 @@ type AdminOrder = {
   items?: Array<{ name: string; quantity: number; unit?: string }>;
   assignedRiderId?: string | null;
 };
-type AdminRider = { id: string; name: string; phone: string; vehicle: string; pincode: string; rating: number; isActive: boolean; createdAt: string };
+type AdminRider = { id: string; name: string; phone: string; vehicle: string; pincode: string; rating: string; paused?:boolean; isActive: boolean; createdAt: string };
 type AdminProduct = {
   id: string; name: string; brand: string; unit: string; pricePaise: number; mrpPaise: number;
   imageUrl?: string | null; categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
@@ -48,7 +48,9 @@ type RefundLedgerRow = {
   refundAuditCreatedAt?: string | null; customerPhone: string; customerName: string | null;
 };
 
+type Partner={id:string;name:string;isActive:boolean;paused?:boolean};
 type Overview = {
+  merchants?:Partner[];
   applications?: PartnerApplication[];
   claims: AdminClaim[];
   banners: AdminBanner[];
@@ -727,20 +729,25 @@ export default function AdminApp() {
     finally { setBusy(false); }
   }
 
-  async function toggleRider(rider: AdminRider) {
-    if (!token) return;
-    setBusy(true); setError("");
-    try {
-      const response = await fetch(`${API_URL}/admin/riders/${rider.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ isActive: !rider.isActive }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? "Unable to update rider");
-      await loadRiders(token);
-    } catch (e) { setError(e instanceof Error ? e.message : "Rider update failed"); }
-    finally { setBusy(false); }
+  function controls(kind:"merchants"|"riders",partner:Partner){
+    const actions=partner.isActive?[partner.paused?"Activate":"Pause","Deactivate","Delete"]:["Activate","Delete"];
+    return actions.map(action=><Pressable key={action} disabled={busy} style={styles.secondary}
+      onPress={()=>Alert.alert(action+" "+partner.name+"?",action==="Delete"?"Permanently remove access and retain order history.":action==="Pause"?"Stops new orders while existing work continues.":"This changes account access.",[
+        {text:"Cancel",style:"cancel"},{text:action,onPress:async()=>{
+          if(!token)return;
+          setBusy(true);setError("");
+          try{
+            const response=await fetch(`${API_URL}/admin/${kind}/${partner.id}`,{
+              headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},
+              method:action==="Delete"?"DELETE":"PATCH",
+              body:action==="Delete"?undefined:JSON.stringify({state:action.toLowerCase()})
+            });
+            if(!response.ok)throw new Error((await response.json()).error??"Could not update account");
+            if(kind==="riders")await loadRiders(token);else await loadOverview(token);
+          }catch(e){setError(e instanceof Error?e.message:"Could not update partner")}
+          finally{setBusy(false)}
+        }}
+      ])}><Text style={styles.secondaryText}>{action}</Text></Pressable>);
   }
 
   async function assignRider(order: AdminOrder, riderId: string | null) {
@@ -846,6 +853,9 @@ export default function AdminApp() {
             {busy && <ActivityIndicator color="#176B38" />}
             {activeTab === "pricing" ? <PricingPanel token={token} /> : (activeTab === "applications" || activeTab === "merchants") ? (
               <View style={{ gap: 12 }}>
+                {activeTab==="merchants"&&overview?.merchants?.map(m=><View key={m.id} style={styles.productCard}>
+                  <Text style={styles.orderTitle}>{m.name} · {!m.isActive?"Inactive":m.paused?"Paused":"Active"}</Text>
+                  {controls("merchants",m)}</View>)}
                 <Text style={styles.heading}>{activeTab === "merchants" ? "Merchant approvals" : "Rider and merchant approvals"}</Text>
                 {(overview?.applications ?? []).filter(item => activeTab !== "merchants" || item.role === "merchant").map(item => (
                   <View key={item.id} style={styles.panel}>
@@ -924,7 +934,7 @@ export default function AdminApp() {
                           <Pressable disabled={busy} onPress={() => assignRider(order, null)} style={[styles.filter, !order.assignedRiderId && styles.filterActive]}>
                             <Text style={[styles.filterText, !order.assignedRiderId && styles.filterTextActive]}>Unassigned</Text>
                           </Pressable>
-                          {riders.filter(r => r.isActive && r.pincode === order.address?.pincode).map(rider => (
+                          {riders.filter(r => r.isActive && !r.paused && r.pincode === order.address?.pincode).map(rider => (
                             <Pressable key={rider.id} disabled={busy} onPress={() => assignRider(order, rider.id)} style={[styles.filter, order.assignedRiderId === rider.id && styles.filterActive]}>
                               <Text style={[styles.filterText, order.assignedRiderId === rider.id && styles.filterTextActive]}>{rider.name}</Text>
                             </Pressable>
@@ -935,8 +945,6 @@ export default function AdminApp() {
                     {order.status !== "delivered" && order.status !== "cancelled" && (
                       <View style={styles.actionRow}>
                         {order.status === "placed" && <Pressable disabled={busy} onPress={() => changeOrderStatus(order, "packing")} style={styles.action}><Text style={styles.actionText}>Start packing</Text></Pressable>}
-                        {order.status === "packing" && <Pressable disabled={busy} onPress={() => changeOrderStatus(order, "out_for_delivery")} style={styles.action}><Text style={styles.actionText}>Dispatch</Text></Pressable>}
-                        {order.status === "out_for_delivery" && <Pressable disabled={busy} onPress={() => changeOrderStatus(order, "delivered")} style={styles.action}><Text style={styles.actionText}>Mark delivered</Text></Pressable>}
                         {order.status === "placed" && <Pressable disabled={busy} onPress={() => Alert.alert("Cancel this order?", "This will cancel the order, restore its inventory, and process any eligible payment return to the customer's wallet.", [{ text: "Keep order", style: "cancel" }, { text: "Confirm cancellation", style: "destructive", onPress: () => { void changeOrderStatus(order, "cancelled"); } }])} style={styles.cancelAction}><Text style={styles.cancelText}>Cancel</Text></Pressable>}
                       </View>
                     )}
@@ -1237,13 +1245,11 @@ export default function AdminApp() {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.orderTitle}>{rider.name}</Text>
                         <Text style={styles.muted}>{rider.phone} · {rider.vehicle}</Text>
-                        <Text style={styles.muted}>Pincode {rider.pincode} · Rating {Number(rider.rating ?? 0).toFixed(1)}</Text>
+                        <Text style={styles.muted}>Pincode {rider.pincode} · Rating {rider.rating}</Text>
                       </View>
-                      <Text style={[styles.stockBadge, rider.isActive ? styles.stockGood : styles.stockEmpty]}>{rider.isActive ? "Active" : "Inactive"}</Text>
+                      <Text style={[styles.stockBadge, rider.isActive ? styles.stockGood : styles.stockEmpty]}>{!rider.isActive?"Inactive":rider.paused?"Paused":"Active"}</Text>
                     </View>
-                    <Pressable disabled={busy} onPress={() => Alert.alert(rider.isActive ? "Deactivate rider?" : "Activate rider?", rider.isActive ? "This rider will no longer be available for new assignments." : "This rider will become available for matching delivery areas.", [{ text: "Cancel", style: "cancel" }, { text: rider.isActive ? "Deactivate" : "Activate", onPress: () => { void toggleRider(rider); } }])} style={styles.secondary}>
-                      <Text style={styles.secondaryText}>{rider.isActive ? "Deactivate rider" : "Activate rider"}</Text>
-                    </Pressable>
+                    {controls("riders",rider)}
                   </View>
                 ))}
                 {!riders.length && !busy && <Text style={styles.muted}>No riders registered yet.</Text>}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deliveryViewport} from '../apps/web/src/components/deliveryViewport.ts';
+import {deliveryViewport} from '../packages/shared/src/deliveryViewport.ts';
 
 const rider = {lat:16.989, lng:82.247};
 test('Kakinada delivery icons stay on visible tiles across screen sizes', () => {
@@ -30,4 +30,13 @@ test('coincident locations and date-line crossings use bounded tile coordinates'
     const [z,x,y] = tile.url.slice(tile.url.indexOf('org/')+4,-4).split('/').map(Number);
     assert.ok(z > 10 && x >= 0 && y >= 0 && x < 2**z && y < 2**z);
   }
+});
+
+test('camera follows the rider, pans and projects the route at the selected zoom',()=>{
+  const end={lat:17.024,lng:82.258};
+  const fit=deliveryViewport(rider,end,360,280);
+  const follow=deliveryViewport(rider,end,360,280,1,true,{x:20,y:-10});
+  assert.deepEqual(follow.rider,{left:200,top:130});
+  assert.deepEqual(follow.pixel(end),follow.customer);
+  assert.ok(follow.customer.left-follow.rider.left>fit.customer.left-fit.rider.left);
 });

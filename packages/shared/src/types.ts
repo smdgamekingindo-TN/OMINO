@@ -156,6 +156,7 @@ export type OrderTracking = {
   storeCoords: LatLng | null;
   customerCoords: LatLng | null;
   riderCoords: LatLng | null;
+  customerLive?: boolean;
   riderLocationLive: boolean;
   rider: {
     name: string;

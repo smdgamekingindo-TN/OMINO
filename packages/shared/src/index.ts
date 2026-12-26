@@ -8,3 +8,4 @@ export * from "./android";
 export * from "./shop";
 export * from "./checkout-retry";
 export * from "./pending-quantity";
+export * from "./deliveryViewport";
