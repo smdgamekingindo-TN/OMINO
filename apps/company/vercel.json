@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": false },
   "framework": null,
   "buildCommand": "node build.mjs",
   "outputDirectory": "dist",
