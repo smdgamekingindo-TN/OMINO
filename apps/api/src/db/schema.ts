@@ -101,6 +101,9 @@ export const categories = pgTable("categories", {
 });
 
 export const merchants = pgTable("merchants", {
+  paused: boolean("paused").notNull().default(false),
+  archived: boolean("archived").notNull().default(false),
+
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),
   phone: text("phone").notNull().default(""),
@@ -254,6 +257,15 @@ export const paymentWebhookEvents = pgTable("payment_webhook_events", {
 });
 
 export const orders = pgTable("orders", {
+  deliveryOtp: text("delivery_otp"),
+  otpFailures: integer("otp_failures").notNull().default(0),
+  recipientName: text("recipient_name"),
+  recipientPhone: text("recipient_phone"),
+  riderStars: integer("rider_stars"),
+  riderReview: text("rider_review"),
+  gpsAt: timestamp("gps_at", {withTimezone:true}),
+  destination: jsonb("destination").$type<typeof addresses.$inferSelect>(),
+
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id")
     .notNull()
@@ -451,6 +463,9 @@ export const customRequestMessages = pgTable("custom_request_messages", {
 });
 
 export const riders = pgTable("riders", {
+  paused: boolean("paused").notNull().default(false),
+  archived: boolean("archived").notNull().default(false),
+
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),
   phone: text("phone").notNull(),
@@ -458,7 +473,7 @@ export const riders = pgTable("riders", {
   passwordHash: text("password_hash"),
   vehicle: text("vehicle").notNull(),
   pincode: text("pincode").notNull(),
-  rating: text("rating").notNull().default("4.9★"),
+  rating: text("rating").notNull().default("Not rated"),
   isActive: boolean("is_active").notNull().default(true),
   isOnline: boolean("is_online").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

@@ -41,6 +41,7 @@ export function trackingFromOrder(
   statusOverride?: string | null,
   overrideCoords?: { lat: number | null; lng: number | null },
   overrideRider?: { name: string; phone: string; vehicle: string; rating: string } | null,
+  destination?: OrderTracking["customerCoords"],
 ): OrderTracking {
   const status = statusFromAge(createdAt, now, cancelledAt, statusOverride);
   const rider = overrideRider ?? {
@@ -52,7 +53,7 @@ export function trackingFromOrder(
 
   // Never fabricate customer, store, or rider coordinates. The map must
   // remain unavailable until verified coordinates are supplied by the apps.
-  const customerCoords = null;
+  const customerCoords = status === "out_for_delivery" && destination && validPoint(destination) ? destination : null;
   const storeCoords = null;
   const point = overrideCoords?.lat != null && overrideCoords.lng != null
     ? { lat: overrideCoords.lat, lng: overrideCoords.lng }

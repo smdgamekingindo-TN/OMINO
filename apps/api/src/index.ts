@@ -7,7 +7,7 @@ import { checkoutPricingEvents, pricingConfigHistory } from "./db/schema";
 import { z } from "zod";
 import { deliveryPointSchema } from "@omino/shared";
 import { matchZone, zonesSchema } from "./delivery-zones";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { randomInt, createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -400,7 +400,7 @@ function formatOrder(
 ): Order {
   // Older/imported orders can outlive or lack their address row. Keep the
   // admin overview resilient instead of crashing the entire dashboard.
-  const address = existingAddress ?? {
+  const address = order.destination ?? existingAddress ?? {
     id: order.addressId,
     deliveryPoint: null,
     label: "Address unavailable",
@@ -437,6 +437,7 @@ function formatOrder(
         : "paid";
   return {
     id: order.id,
+    riderStars:order.riderStars, riderReview:order.riderReview,
     status,
     paymentMethod,
     paymentStatus,
@@ -480,8 +481,8 @@ function formatOrder(
       new Date(),
       order.cancelledAt,
       order.statusOverride,
-      { lat: order.riderLat, lng: order.riderLng },
-      assignedRider,
+      order.gpsAt && Date.now()-order.gpsAt.getTime()<90000 ? { lat: order.riderLat, lng: order.riderLng } : undefined,
+      assignedRider, address.deliveryPoint,
     ),
   };
 }
@@ -1604,6 +1605,7 @@ app.post("/orders", async (c) => {
     body.couponCode?.toUpperCase() || null,
     body.tipPaise ?? 0,
     body.expectedTotalPaise ?? null,
+    ...(body.recipient ? [body.recipient.name,body.recipient.phone] : []),
   ]));
   const checkout = await db.transaction(async (tx) => {
     if (key) {
@@ -1683,6 +1685,7 @@ app.post("/orders", async (c) => {
     const [order] = await tx
       .insert(orders)
       .values({
+        recipientName:body.recipient?.name, recipientPhone:body.recipient?.phone, destination:address,
         userId: user.id,
         addressId: address.id,
         paymentMethod: body.paymentMethod,
@@ -1719,6 +1722,8 @@ app.post("/orders", async (c) => {
 
     const merchantIds = [...new Set(merchantRows.map((row) => row.merchantId))];
     if (merchantIds.length) {
+      const available=await tx.select({id:merchants.id}).from(merchants).where(and(inArray(merchants.id,merchantIds),eq(merchants.isActive,true),eq(merchants.paused,false))).for("share");
+      if(available.length!==merchantIds.length) throw Object.assign(new Error("A store in this cart is unavailable."),{status:409});
       await tx.insert(merchantOrderFulfillments).values(
         merchantIds.map((merchantId) => ({ orderId: order.id, merchantId })),
       );
@@ -1787,7 +1792,9 @@ app.get("/orders", async (c) => {
     eq(orders.userId, user.id),
     optionalOrderPage(c.req.query("limit"), c.req.query("offset")),
   );
-  return c.json({ orders: await serializeOrderBatch(rows), ...metadata });
+  c.header("Cache-Control","private, no-store");
+  const codes = new Map(rows.map(row=>[row.id,row.deliveryOtp]));
+  return c.json({ orders: (await serializeOrderBatch(rows)).map(o=>({...o,deliveryOtp:o.status==="out_for_delivery"?codes.get(o.id):undefined})), ...metadata });
 });
 
 app.get("/orders/:id", async (c) => {
@@ -1798,7 +1805,25 @@ app.get("/orders/:id", async (c) => {
     .where(and(eq(orders.id, resourceId.parse(c.req.param("id"))), eq(orders.userId, user.id)))
     .limit(1);
   if (!row) return c.json({ error: "Order not found" }, 404);
-  return c.json({ order: await serializeOrder(row.id) });
+  c.header("Cache-Control","private, no-store");
+  return c.json({ order: {...await serializeOrder(row.id,row),deliveryOtp:row.statusOverride==="out_for_delivery"?row.deliveryOtp:undefined} });
+});
+
+app.post("/orders/:id/rider-review", async c=>{
+  const user=requireUser(c.get("user"));
+  const id=resourceId.parse(c.req.param("id"));
+  const body=z.object({stars:z.number().int().min(1).max(5),review:z.string().trim().max(400)}).parse(await c.req.json());
+  const saved=await db.transaction(async tx=>{
+    const [result]=await tx.update(orders).set({riderStars:body.stars,riderReview:body.review})
+      .where(and(eq(orders.id,id),eq(orders.userId,user.id),eq(orders.statusOverride,"delivered"),isNotNull(orders.assignedRiderId),isNull(orders.riderStars)))
+      .returning({id:orders.assignedRiderId});
+    if(!result?.id)return false;
+    await tx.select({id:riders.id}).from(riders).where(eq(riders.id,result.id)).for("update");
+    const [avg]=await tx.select({value:sql<string>`round(avg(${orders.riderStars}),1)::text`}).from(orders).where(eq(orders.assignedRiderId,result.id));
+    await tx.update(riders).set({rating:avg!.value+"★"}).where(eq(riders.id,result.id));
+    return true;
+  });
+  return saved?c.json({ok:true}):c.json({error:"Only one review per completed delivery is allowed."},409);
 });
 
 app.post("/orders/:id/cancel", async (c) => {
@@ -1977,8 +2002,11 @@ app.get("/orders/:id/stream", async (c) => {
 
   return streamSSE(c, async (stream) => {
     for (let i = 0; i < 60; i++) {
-      const serialized = await serializeOrder(orderId);
+      const [current]=await db.select().from(orders).where(and(eq(orders.id,orderId),eq(orders.userId,user.id)));
+      if(!current)break;
+      const serialized = await serializeOrder(orderId,current);
       if (!serialized) break;
+      if(serialized.status==="out_for_delivery")serialized.deliveryOtp=current.deliveryOtp??undefined;
       await stream.writeSSE({
         event: "order",
         data: JSON.stringify(serialized),
@@ -2195,10 +2223,10 @@ app.get("/admin/overview", async (c) => {
         vehicle: riders.vehicle,
         pincode: riders.pincode,
         rating: riders.rating,
-        isActive: riders.isActive,
+        paused:riders.paused, isActive: riders.isActive,
         isOnline: riders.isOnline,
         createdAt: riders.createdAt,
-      }).from(riders).orderBy(desc(riders.createdAt)) : [],
+      }).from(riders).where(eq(riders.archived,false)).orderBy(desc(riders.createdAt)) : [],
     ]);
 
   // Serialize independent orders concurrently and reuse the rows already
@@ -2234,9 +2262,9 @@ app.get("/admin/overview", async (c) => {
     products: allProducts,
     merchants: can("partners:read") ? (await db.select({
       id: merchants.id, name: merchants.name, phone: merchants.phone,
-      email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+      email: merchants.email, address: merchants.address, paused:merchants.paused, isActive: merchants.isActive,
       createdAt: merchants.createdAt,
-    }).from(merchants).orderBy(merchants.name)).map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })) : [],
+    }).from(merchants).where(eq(merchants.archived,false)).orderBy(merchants.name)).map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })) : [],
     orders: serializedOrders,
     categories: cats,
     banners: bannerRows,
@@ -2249,7 +2277,7 @@ app.get("/admin/overview", async (c) => {
       vehicle: r.vehicle,
       pincode: r.pincode,
       rating: r.rating,
-      isActive: r.isActive,
+      paused:r.paused, isActive: r.isActive,
       isOnline: r.isOnline,
       createdAt: r.createdAt.toISOString(),
     })),
@@ -2314,9 +2342,9 @@ app.get("/admin/merchants", async (c) => {
   await requireAdmin(c, "partners:read");
   const rows = await db.select({
     id: merchants.id, name: merchants.name, phone: merchants.phone,
-    email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+    email: merchants.email, address: merchants.address, paused:merchants.paused, isActive: merchants.isActive,
     createdAt: merchants.createdAt,
-  }).from(merchants).orderBy(desc(merchants.createdAt));
+  }).from(merchants).where(eq(merchants.archived,false)).orderBy(desc(merchants.createdAt));
   return c.json({ merchants: rows.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })) });
 });
 
@@ -2332,7 +2360,7 @@ app.post("/admin/merchants", async (c) => {
     passwordHash: await hashPassword(password),
   }).returning({
     id: merchants.id, name: merchants.name, phone: merchants.phone,
-    email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+    email: merchants.email, address: merchants.address, paused:merchants.paused, isActive: merchants.isActive,
     createdAt: merchants.createdAt,
   });
   return c.json({ merchant: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
@@ -2353,7 +2381,7 @@ app.patch("/admin/merchants/:id/credentials", async (c) => {
     .where(eq(merchants.id, merchantId))
     .returning({
       id: merchants.id, name: merchants.name, phone: merchants.phone,
-      email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+      email: merchants.email, address: merchants.address, paused:merchants.paused, isActive: merchants.isActive,
       createdAt: merchants.createdAt,
     });
   await db.delete(merchantSessions).where(eq(merchantSessions.merchantId, merchantId));
@@ -2610,6 +2638,7 @@ app.patch("/admin/orders/:id/status", async (c) => {
       }
     });
   } else {
+    if(body.status==="delivered" || body.status==="out_for_delivery")return c.json({error:"Only the assigned rider can start or complete delivery."},409);
     const statusRank: Record<string, number> = {
       placed: 0,
       packing: 1,
@@ -2730,7 +2759,7 @@ async function requireMerchant(c: { req: { header: (name: string) => string | un
     .select({
       id: merchants.id, name: merchants.name, email: merchants.email,
       phone: merchants.phone, address: merchants.address,
-      isActive: merchants.isActive, expiresAt: merchantSessions.expiresAt,
+      paused:merchants.paused, isActive: merchants.isActive, expiresAt: merchantSessions.expiresAt,
     })
     .from(merchantSessions)
     .innerJoin(merchants, eq(merchantSessions.merchantId, merchants.id))
@@ -2939,7 +2968,7 @@ app.patch("/merchant/orders/:id/complete", async (c) => {
         const localCandidates = await db.select({ id: riders.id, name: riders.name })
           .from(riders)
           .where(and(
-            eq(riders.isActive, true),
+            and(eq(riders.paused,false),eq(riders.isActive, true)),
             eq(riders.isOnline, true),
             eq(riders.pincode, destination.pincode),
           ))
@@ -2948,7 +2977,7 @@ app.patch("/merchant/orders/:id/complete", async (c) => {
         const candidates = localCandidates.length > 0 ? localCandidates :
           await db.select({ id: riders.id, name: riders.name })
             .from(riders)
-            .where(and(eq(riders.isActive, true), eq(riders.isOnline, true)))
+            .where(and(and(eq(riders.paused,false),eq(riders.isActive, true)), eq(riders.isOnline, true)))
             .orderBy(asc(riders.createdAt))
             .limit(10);
         for (const candidate of candidates) {
@@ -3005,7 +3034,7 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
   const [session] = await db
     .select({
       id: riders.id, name: riders.name, phone: riders.phone, vehicle: riders.vehicle,
-      pincode: riders.pincode, isActive: riders.isActive, isOnline: riders.isOnline, expiresAt: riderSessions.expiresAt,
+      pincode: riders.pincode, paused:riders.paused, isActive: riders.isActive, isOnline: riders.isOnline, expiresAt: riderSessions.expiresAt,
     })
     .from(riderSessions)
     .innerJoin(riders, eq(riderSessions.riderId, riders.id))
@@ -3190,7 +3219,7 @@ app.get("/rider/orders", async (c) => {
   // Recover ready, unassigned orders whenever an online rider polls.
   // Evaluate readiness before preferring a pincode; otherwise pending local
   // orders can hide ready orders in other pincodes.
-  if (rider.isOnline) {
+  if (rider.isOnline && !rider.paused) {
     const waitingOrders = await db.select({
       id: orders.id,
       createdAt: orders.createdAt,
@@ -3264,7 +3293,7 @@ app.get("/rider/orders", async (c) => {
       const source = orderById.get(order.id);
       const customer = source ? customersById.get(source.userId) : undefined;
       const merchantReady = (portionsByOrder.get(order.id) ?? []).every((portion) => portion.status === "completed");
-      serialized.push({ ...order, merchantReady, customerPhone: customer?.phone ?? "unknown", customerName: customer?.name ?? null });
+      serialized.push({ ...order, merchantReady, customerPhone: source?.recipientPhone ?? customer?.phone ?? "unknown", customerName: source?.recipientName ?? customer?.name ?? null });
     }
   }
   return c.json({ orders: serialized, isOnline: rider.isOnline, ...metadata });
@@ -3301,18 +3330,26 @@ app.patch("/rider/orders/:id/status", async (c) => {
     return c.json({ error: "Invalid delivery status transition" }, 409);
   }
 
+  if(body.status==="delivered" && (!row.deliveryOtp || rawBody.otp!==row.deliveryOtp)){
+    if(row.deliveryOtp) await db.update(orders).set({
+      otpFailures:sql`(${orders.otpFailures}+1)%5`,
+      deliveryOtp:sql`case when ${orders.otpFailures}>=4 then ${String(randomInt(100000,1000000))} else ${orders.deliveryOtp} end`
+    }).where(and(eq(orders.id,row.id),eq(orders.deliveryOtp,row.deliveryOtp)));
+    return c.json({error:"Check the latest six-digit delivery OTP with the recipient."},400);
+  }
   const [updatedOrder] = await db.update(orders)
     .set(body.status === "delivered" && row.paymentMethod === "cod"
       ? {
           statusOverride: body.status,
-          codCollectedAt: new Date(),
+          deliveryOtp:null, codCollectedAt: new Date(),
           codCollectedAmountPaise: row.grandTotalPaise,
           codCollectedByRiderId: rider.id,
         }
-      : { statusOverride: body.status })
+      : { statusOverride: body.status, deliveryOtp: body.status==="delivered"?null:String(randomInt(100000,1000000)) })
     .where(and(
       eq(orders.id, row.id),
       eq(orders.assignedRiderId, rider.id),
+      ...(body.status==="delivered"?[eq(orders.deliveryOtp,row.deliveryOtp!)]:[]),
       // Compare against the stored snapshot, not the age-derived display status.
       // A null override is valid when statusFromAge computed "packing".
       ...(row.statusOverride === null
@@ -3346,7 +3383,7 @@ app.post("/rider/orders/:id/location", async (c) => {
   const rider = await requireRider(c);
   const orderId = resourceId.parse(c.req.param("id"));
   const body = riderLocationSchema.parse(await c.req.json());
-  const [row] = await db.update(orders).set({ riderLat: body.lat, riderLng: body.lng })
+  const [row] = await db.update(orders).set({ gpsAt:new Date(), riderLat: body.lat, riderLng: body.lng })
     .where(and(
       eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id),
       eq(orders.statusOverride, "out_for_delivery"), isNull(orders.cancelledAt),
@@ -3628,7 +3665,7 @@ async function scanNearbyRiders(pincode: string) {
     .select()
     .from(riders)
     .where(and(
-      eq(riders.isActive, true),
+      and(eq(riders.paused,false),eq(riders.isActive, true)),
       eq(riders.isOnline, true),
       eq(riders.pincode, pincode),
     ))
@@ -3718,7 +3755,7 @@ app.post("/requests", async (c) => {
     if (nearbyRiders.length > 0) {
       const riderRecipients = await db.select({ id: riders.id }).from(riders)
         .where(and(
-          eq(riders.isActive, true),
+          and(eq(riders.paused,false),eq(riders.isActive, true)),
           eq(riders.isOnline, true),
           eq(riders.pincode, body.pincode),
         ))
@@ -4070,7 +4107,7 @@ app.patch("/rider/requests/:id/complete", async (c) => {
 
 app.get("/admin/riders", async (c) => {
   await requireAdmin(c, "riders:read");
-  const rows = await db.select().from(riders).orderBy(desc(riders.createdAt));
+  const rows = await db.select().from(riders).where(eq(riders.archived,false)).orderBy(desc(riders.createdAt));
   return c.json({
     riders: rows.map((r) => ({
       id: r.id,
@@ -4079,7 +4116,7 @@ app.get("/admin/riders", async (c) => {
       vehicle: r.vehicle,
       pincode: r.pincode,
       rating: r.rating,
-      isActive: r.isActive,
+      paused:r.paused, isActive: r.isActive,
       isOnline: r.isOnline,
       createdAt: r.createdAt.toISOString(),
     })),
@@ -4110,45 +4147,41 @@ app.post("/admin/riders/bulk", async (c) => {
   return c.json({ createdCount: inserted.length });
 });
 
-app.patch("/admin/riders/:id", async (c) => {
-  await requireAdmin(c, "riders:write");
-  const id = resourceId.parse(c.req.param("id"));
-  const payload = await c.req.json().catch(() => ({}));
-  const [existing] = await db
-    .select()
-    .from(riders)
-    .where(eq(riders.id, id))
-    .limit(1);
-  if (!existing) return c.json({ error: "Rider not found" }, 404);
-
-  const nextActive =
-    typeof payload.isActive === "boolean" ? payload.isActive : !existing.isActive;
-  const [updated] = await db
-    .update(riders)
-    .set({ isActive: nextActive })
-    .where(eq(riders.id, id))
-    .returning();
-  return c.json({
-    rider: {
-      id: updated.id,
-      name: updated.name,
-      phone: updated.phone,
-      vehicle: updated.vehicle,
-      pincode: updated.pincode,
-      rating: updated.rating,
-      isActive: updated.isActive,
-      isOnline: updated.isOnline,
-      createdAt: updated.createdAt.toISOString(),
-    },
+// Archive accounts without breaking historical invoices and order references.
+async function changePartner(kind:"riders"|"merchants",id:string,state:string){
+  const active=state==="activate"||state==="pause";
+  const changes={paused:state==="pause",archived:state==="delete",isActive:active};
+  await db.transaction(async tx=>{
+    const table=kind==="riders"?riders:merchants;
+    const [partner]=await tx.select({id:table.id}).from(table).where(and(eq(table.id,id),eq(table.archived,false))).for("update");
+    if(!partner)throw Object.assign(new Error("Partner not found"),{status:404});
+    if(!active){
+      const open=kind==="riders"
+        ? await tx.select({id:orders.id}).from(orders).where(and(eq(orders.assignedRiderId,id),isNull(orders.cancelledAt),sql`coalesce(${orders.statusOverride},'placed') not in ('delivered','cancelled')`)).limit(1)
+        : await tx.select({id:orders.id}).from(merchantOrderFulfillments).innerJoin(orders,eq(orders.id,merchantOrderFulfillments.orderId)).where(and(eq(merchantOrderFulfillments.merchantId,id),eq(merchantOrderFulfillments.status,"pending"),isNull(orders.cancelledAt))).limit(1);
+      if(open.length)throw Object.assign(new Error("Finish or reassign open orders first."),{status:409});
+      if(kind==="riders")await tx.delete(riderSessions).where(eq(riderSessions.riderId,id));
+      else await tx.delete(merchantSessions).where(eq(merchantSessions.merchantId,id));
+    }
+    if(kind==="riders")await tx.update(riders).set({...changes,...(!active?{isOnline:false}:{})}).where(eq(riders.id,id));
+    else await tx.update(merchants).set(changes).where(eq(merchants.id,id));
   });
-});
-
-app.delete("/admin/riders/:id", async (c) => {
-  await requireAdmin(c, "riders:write");
-  const id = resourceId.parse(c.req.param("id"));
-  await db.delete(riders).where(eq(riders.id, id));
-  return c.json({ ok: true });
-});
+}
+for(const kind of ["riders","merchants"] as const){
+  const permission=kind==="riders"?"riders:write":"partners:write";
+  app.patch(`/admin/${kind}/:id`,async c=>{
+    await requireAdmin(c,permission);
+    const body=await c.req.json();
+    const state=z.enum(["pause","activate","deactivate"]).parse(body.state??(typeof body.isActive==="boolean"?(body.isActive?"activate":"deactivate"):undefined));
+    await changePartner(kind,resourceId.parse(c.req.param("id")),state);
+    return c.json({ok:true});
+  });
+  app.delete(`/admin/${kind}/:id`,async c=>{
+    await requireAdmin(c,permission);
+    await changePartner(kind,resourceId.parse(c.req.param("id")),"delete");
+    return c.json({ok:true});
+  });
+}
 
 app.patch("/admin/orders/:id/assign-rider", async (c) => {
   await requireAdmin(c, "orders:write");
@@ -4175,7 +4208,7 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
     const [rider] = await db
       .select()
       .from(riders)
-      .where(and(eq(riders.id, body.riderId), eq(riders.isActive, true)))
+      .where(and(eq(riders.id, body.riderId), and(eq(riders.paused,false),eq(riders.isActive, true))))
       .limit(1);
     if (!rider) return c.json({ error: "Active rider not found" }, 404);
     const [destination] = await db.select({ pincode: addresses.pincode, point:addresses.deliveryPoint })

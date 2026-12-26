@@ -364,6 +364,18 @@ export default function AdminPage() {
   const ordersRequestRef = useRef(0);
   const overviewRequestRef = useRef(0);
 
+  function partnerActions(kind:"merchants"|"riders", partner:{id:string;name:string;isActive:boolean;paused?:boolean}){
+    const actions=partner.isActive?[partner.paused?"Activate":"Pause","Deactivate","Delete"]:["Activate","Delete"];
+    return <div className="mt-2 flex flex-wrap gap-2">{actions.map(action=><button type="button" key={action}
+      className={"rounded-lg border px-3 py-2 text-xs font-bold "+(action==="Delete"?"text-red-700":"text-indigo-700")}
+      onClick={async()=>{
+        if(action!=="Activate"&&!window.confirm(action+" "+partner.name+"? "+(action==="Delete"?"This removes access permanently and retains order history.":action==="Pause"?"Existing work can continue. New orders will stop.":"This signs them out and blocks access.")))return;
+        try{
+          await adminFetch(`/admin/${kind}/${partner.id}`,action==="Delete"?{method:"DELETE"}:{method:"PATCH",body:JSON.stringify({state:action.toLowerCase()})});
+          await loadOverview();
+        }catch(e){notify(e instanceof Error?e.message:"Could not update account")}
+      }}>{action}</button>)}</div>
+  }
   const notify = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => {
@@ -974,7 +986,7 @@ export default function AdminPage() {
               <h2 className="text-sm font-extrabold text-[#14181F]">Registered merchants</h2>
               <input type="search" value={merchantSearch} onChange={(event) => setMerchantSearch(event.target.value)} placeholder="Search merchant name, email or phone..." className="mt-3 w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-[#6554D9]" />
               <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {(data?.merchants ?? []).filter((merchant) => { const query = merchantSearch.trim().toLowerCase(); return !query || [merchant.name, merchant.email ?? "", merchant.phone ?? ""].some((value) => value.toLowerCase().includes(query)); }).map((merchant) => <div key={merchant.id} className="rounded-xl border border-[#E8E5F2] p-3"><div className="text-sm font-extrabold text-[#14181F]">{merchant.name}</div><div className="mt-1 text-[11px] text-[#706D83]">{merchant.email || "No login email"} · {merchant.phone || "No phone"}</div><span className={`mt-2 inline-flex rounded-full px-2 py-1 text-[10px] font-bold ${merchant.isActive ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-600"}`}>{merchant.isActive ? "Active" : "Inactive"}</span></div>)}
+                {(data?.merchants ?? []).filter((merchant) => { const query = merchantSearch.trim().toLowerCase(); return !query || [merchant.name, merchant.email ?? "", merchant.phone ?? ""].some((value) => value.toLowerCase().includes(query)); }).map((merchant) => <div key={merchant.id} className="rounded-xl border border-[#E8E5F2] p-3"><div className="text-sm font-extrabold text-[#14181F]">{merchant.name}</div><div className="mt-1 text-[11px] text-[#706D83]">{merchant.email || "No login email"} · {merchant.phone || "No phone"}</div><span className={`mt-2 inline-flex rounded-full px-2 py-1 text-[10px] font-bold ${merchant.isActive ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-600"}`}>{!merchant.isActive?"Inactive":("paused" in merchant && merchant.paused)?"Paused":"Active"}</span>{partnerActions("merchants",merchant)}</div>)}
               </div>
             </div>
           </section>
@@ -1361,7 +1373,7 @@ export default function AdminPage() {
                               : "bg-zinc-100 text-zinc-500"
                           }`}
                         >
-                          {rider.isActive ? "Active" : "Paused"}
+                          {!rider.isActive?"Inactive":("paused" in rider && rider.paused)?"Paused":"Active"}
                         </span>
                       </div>
                       <div className="mt-1 text-xs text-[#706D83]">
@@ -1371,37 +1383,7 @@ export default function AdminPage() {
                         {rider.vehicle} · {rider.rating}
                       </div>
                     </div>
-                    <div className="flex flex-col gap-1.5">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await adminFetch(`/admin/riders/${rider.id}`, {
-                            method: "PATCH",
-                            body: JSON.stringify({ isActive: !rider.isActive }),
-                          });
-                          notify(
-                            `${rider.name} ${rider.isActive ? "paused" : "activated"}`,
-                          );
-                          loadOverview();
-                        }}
-                        className="rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-bold text-[#14181F]"
-                      >
-                        {rider.isActive ? "Pause" : "Enable"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await adminFetch(`/admin/riders/${rider.id}`, {
-                            method: "DELETE",
-                          });
-                          notify(`Removed ${rider.name}`);
-                          loadOverview();
-                        }}
-                        className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600"
-                      >
-                        Delete
-                      </button>
-                    </div>
+                    {partnerActions("riders",rider)}
                   </div>
                 ))
               )}

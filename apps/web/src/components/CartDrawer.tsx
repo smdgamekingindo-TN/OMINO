@@ -67,6 +67,10 @@ export function CartDrawer({
   const [addrLine1, setAddrLine1] = useState("");
   const [addrLine2, setAddrLine2] = useState("");
   const [addrLandmark, setAddrLandmark] = useState("");
+  const [name,setNameForDelivery]=useState<string|null>(null);
+  const [phoneForDelivery,setPhoneForDelivery]=useState<string|null>(null);
+  useEffect(()=>{setNameForDelivery(null);setPhoneForDelivery(null)},[user?.id]);
+  const recipient={name:name??user?.name??"",phone:phoneForDelivery??(user?.phone??"").replace(/^\+91/,"")};
   const [deliveryPoint, setDeliveryPoint] = useState<{lat:number;lng:number}>();
   const [addrPincode, setAddrPincode] = useState(pincode);
   const [addrBusy, setAddrBusy] = useState(false);
@@ -231,6 +235,9 @@ export function CartDrawer({
   }
 
   async function handlePlaceOrder() {
+    if(!recipient.name.trim()||!(/^[6-9]\d{9}$/).test(recipient.phone)){
+      setCheckoutError("Enter the recipient’s name and 10-digit mobile number.");return;
+    }
     if (!bill) return;
     if (!selectedAddressId) {
       setCheckoutError("Please select or add a delivery address");
@@ -240,6 +247,7 @@ export function CartDrawer({
     setCheckoutError(null);
     try {
       const order = await placeOrder({
+        recipient,
         addressId: selectedAddressId,
         paymentMethod: "cod",
         couponCode: bill.couponCode ?? undefined,
@@ -891,6 +899,11 @@ export function CartDrawer({
                   )}
 
                   <div className="pt-2">
+                    <fieldset className="mb-4 grid gap-2 text-sm"><legend className="mb-2 font-bold">Who will receive this order?</legend>
+                    <input aria-label="Recipient name" placeholder="Recipient name" className="rounded-xl border p-3" maxLength={80} value={recipient.name} onChange={e=>setNameForDelivery(e.target.value)}/>
+                    <input aria-label="Recipient mobile" placeholder="10-digit mobile number" className="rounded-xl border p-3" type="tel" value={recipient.phone} onChange={e=>setPhoneForDelivery(e.target.value.replace(/\D/g,"").slice(-10))}/>
+                    <small>The rider will call this number at delivery.</small>
+                    </fieldset>
                     <h4 className="text-xs font-extrabold text-[#1F1F1F]">Payment method</h4>
                     <div className="mt-2 rounded-2xl border border-[#BFE5C8] bg-[#F1FBF3] p-4">
                       <div className="flex items-center gap-2 text-sm font-extrabold text-[#0C831F]">

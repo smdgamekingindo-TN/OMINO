@@ -1,17 +1,18 @@
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { palette, PartnerButton, PartnerLogin, PartnerNav } from "@/components/PartnerUI";
-import { deliveryDirections, type LatLng } from "@omino/shared";
+import { type LatLng } from "@omino/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
-import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, TextInput, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
 import { registerNativePush, unregisterNativePush } from "@/lib/native-push";
 
 type RiderOrder = {
+  riderStars?:number|null; riderReview?:string|null;
   id: string; status: string; merchantReady?: boolean; paymentMethod: string; paymentStatus?: string;
   etaMinutes?: number; bill: { grandTotalPaise: number };
-  tracking?: { customerCoords?: LatLng | null };
+  tracking?: { rider?:{rating:string}; riderCoords?:LatLng|null; customerCoords?: LatLng | null };
   address: { label?: string; line1: string; line2?: string; landmark?: string; city: string; pincode: string };
   customerPhone?: string; customerName?: string | null;
   items?: { productId: string; name: string; emoji?: string; unit?: string; quantity: number }[];
@@ -24,6 +25,7 @@ export default function RiderApp() {
   const [password, setPassword] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [riderName, setRiderName] = useState("");
+  const [codes,setCodes]=useState<Record<string,string>>({});
   const [orders, setOrders] = useState<RiderOrder[]>([]);
   const [activeTab, setActiveTab] = useState<"orders" | "account">("orders");
   const [online, setOnline] = useState(false);
@@ -125,7 +127,7 @@ export default function RiderApp() {
       try {
         const response = await fetch(`${API_URL}/rider/orders/${order.id}/status`, {
           method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ status, ...(status === "delivered" && order.paymentMethod === "cod" ? { cashCollected: true } : {}) }),
+          body: JSON.stringify({ status,otp:codes[order.id], ...(status === "delivered" && order.paymentMethod === "cod" ? { cashCollected: true } : {}) }),
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error ?? "Unable to update order");
@@ -197,7 +199,7 @@ export default function RiderApp() {
         {
           accuracy: Location.Accuracy.Balanced,
           timeInterval: 10000,
-          distanceInterval: 25,
+          distanceInterval: 0,
         },
         async position => {
           if (cancelled) return;
@@ -274,6 +276,8 @@ export default function RiderApp() {
           <View style={styles.order}>
             <Text style={styles.heading}>Rider account</Text>
             <Text style={styles.address}>{riderName}</Text>
+            <Text style={styles.address}>Ratings &amp; reviews · {orders.find(o=>o.riderStars)?.tracking?.rider?.rating??"Not rated"}</Text>
+            {orders.filter(o=>o.riderStars).map(o=><Text key={o.id} style={styles.address}>{o.riderStars}★ {o.riderReview}</Text>)}
             <Text style={styles.address}>Availability · {online ? "Online" : "Offline"}</Text>
             <Text style={styles.address}>GPS · {gpsPaused ?? gpsStatus}</Text>
             <Text style={styles.address}>Estimated payout · {money(completedCount * 4000)}</Text>
@@ -299,12 +303,10 @@ export default function RiderApp() {
               <Text style={styles.address}>{order.address.label ? `${order.address.label}: ` : ""}{[order.address.line1, order.address.line2, order.address.landmark, order.address.city, order.address.pincode].filter(Boolean).join(", ")}</Text>
               {(order.items ?? []).map(item => <Text key={item.productId} style={styles.muted}>{item.emoji ?? "•"} {item.name} ({item.unit ?? "unit"}) × {item.quantity}</Text>)}
               {!!order.customerPhone && <Pressable accessibilityRole="button" onPress={() => Linking.openURL(`tel:${order.customerPhone}`)}><Text style={styles.link}>📞 Call customer · {order.customerPhone}</Text></Pressable>}
-              <Pressable accessibilityRole="button" onPress={() => {
-                Linking.openURL(deliveryDirections(order.address, order.tracking?.customerCoords))
-                  .catch(() => Alert.alert("Could not open Maps", "Open your maps app and enter the delivery address."));
-              }}>
-                <Text style={styles.link}>🗺️ Navigate to customer</Text>
-              </Pressable>
+              {order.status==="out_for_delivery"&&<>
+                {order.tracking?.customerCoords && order.tracking.riderCoords?<RoadGuide start={order.tracking.riderCoords} end={order.tracking.customerCoords}/>:<Text style={styles.muted}>{order.tracking?.customerCoords?"Waiting for rider GPS":"Address only"}</Text>}
+                <TextInput style={{padding:14,borderWidth:1,borderColor:"#bbd2c5",borderRadius:12}} placeholder="6-digit delivery OTP" keyboardType="number-pad" maxLength={6} value={codes[order.id]??""} onChangeText={v=>setCodes({...codes,[order.id]:v})}/>
+              </>}
               <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
               {(order.status === "placed" || (order.status === "packing" && order.merchantReady === false)) &&
                 <Text style={styles.gpsText}>Waiting for merchant items</Text>}
@@ -364,3 +366,14 @@ const styles = StyleSheet.create({
   secondaryText: { color: palette.ink, fontWeight: "800" },
   error: { color: "#B42318", backgroundColor: "#FEECEB", padding: 12, borderRadius: 10 },
 });
+
+function RoadGuide({start,end}:{start:LatLng;end:LatLng}){
+  const [steps,setSteps]=useState("");
+  return <View><PartnerButton label="Directions · Share GPS points with OSRM" onPress={async()=>{
+    try{
+      const res=await fetch(`https://router.project-osrm.org/route/v1/driving/${start.lng},${start.lat};${end.lng},${end.lat}?overview=false&steps=true`);
+      const route=(await res.json()).routes[0];
+      setSteps(route.legs[0].steps.map((s:{maneuver:{type:string;modifier?:string};name:string;distance:number})=>[s.maneuver.type,s.maneuver.modifier,s.name,Math.round(s.distance)+" m"].filter(Boolean).join(" ")).join("\n"));
+    }catch{setSteps("Route unavailable. Try again or use the address.")}
+  }}/><Text style={styles.address}>{steps}</Text></View>
+}

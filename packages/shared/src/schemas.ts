@@ -40,6 +40,7 @@ export const cartItemInputSchema = z.object({
 });
 
 export const placeOrderSchema = z.object({
+  recipient: z.object({name:z.string().trim().min(1).max(80),phone:z.string().regex(/^[6-9]\d{9}$/)}).optional(),
   // Optional for compatibility with already-deployed clients.
   idempotencyKey: z.string().uuid().transform(value => value.toLowerCase()).optional(),
   expectedTotalPaise: z.number().int().nonnegative().optional(),

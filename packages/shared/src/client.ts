@@ -143,6 +143,8 @@ export function createApiClient(options: ClientOptions) {
     },
     orders: () => request<{ orders: Order[] }>("/orders"),
     order: (id: string) => request<{ order: Order }>(`/orders/${id}`),
+    reviewRider: (id:string, stars:number, review:string) =>
+      request<{ok:boolean}>(`/orders/${id}/rider-review`,{method:"POST",body:JSON.stringify({stars,review})}),
     cancelOrder: (id: string) =>
       request<{ order: Order; user: User }>(`/orders/${id}/cancel`, {
         method: "POST",

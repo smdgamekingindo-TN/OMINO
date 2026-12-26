@@ -202,21 +202,69 @@ export function DeliveryOverview({origin, destination}: {origin: Point; destinat
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const {tiles, rider, customer} = deliveryViewport(origin, destination, width, 240);
+  const [zoom,setZoom]=useState(0);
+  const [follow,setFollow]=useState(false);
+  const [pan,setPan]=useState({x:0,y:0});
+  const drag=useRef<{x:number;y:number}|null>(null);
+  const [route,setRoute]=useState<Point[]>([]);
+  const [message,setMessage]=useState("");
+  const [enabled,setEnabled]=useState(false);
+  const current=useRef(origin);
+  useEffect(()=>{current.current=origin},[origin]);
+  const lat=destination?.lat,lng=destination?.lng;
+  useEffect(()=>{
+    if(!enabled||lat==null||lng==null)return;
+    const controller=new AbortController();
+    let last:Point|undefined;
+    async function update(){
+      const p=current.current;
+      if(last&&Math.hypot(last.lat-p.lat,last.lng-p.lng)<0.0005)return;
+      try{
+        const res=await fetch(`https://router.project-osrm.org/route/v1/driving/${p.lng},${p.lat};${lng},${lat}?overview=full&geometries=geojson&steps=true`,{signal:controller.signal,referrerPolicy:"no-referrer"});
+        const road=(await res.json()).routes?.[0];
+        if(!road?.geometry?.coordinates?.length)throw Error();
+        if(controller.signal.aborted)return;
+        last=p;
+        setRoute(road.geometry.coordinates.map(([lng,lat]:number[])=>({lat,lng})));
+        const step=road.legs?.[0]?.steps?.[1];
+        setMessage([(road.distance/1000).toFixed(2)+" km by road",step?.maneuver.type,step?.maneuver.modifier,step?.name].filter(Boolean).join(" "));
+      }catch{if(!controller.signal.aborted){setRoute([]);setMessage("Road route unavailable. Showing both GPS points.")}}
+    }
+    void update();
+    const timer=setInterval(update,30000);
+    return ()=>{controller.abort();clearInterval(timer)};
+  },[enabled,lat,lng]);
+  const {tiles,rider,customer,pixel}=deliveryViewport(origin,destination,width,280,zoom,follow,pan);
+  function reset(value:boolean){setFollow(value);setPan({x:0,y:0});setZoom(0)}
   const close = customer && Math.hypot(customer.left - rider.left, customer.top - rider.top) < 34;
   const riderLeft = !customer || rider.left <= customer.left;
   return (
-    <div ref={container} className="relative overflow-hidden bg-slate-100" style={{height:240}}>
+    <div style={{background:"white",color:"#17372f",fontSize:13}}>
+    <div ref={container} className="relative overflow-hidden bg-slate-100" style={{height:280,touchAction:"none",position:"relative",overflow:"hidden"}}
+      onPointerDown={e=>{if(e.target instanceof HTMLAnchorElement)return;e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX-pan.x,y:e.clientY-pan.y}}}
+      onPointerMove={e=>{if(drag.current)setPan({x:e.clientX-drag.current.x,y:e.clientY-drag.current.y})}}
+      onLostPointerCapture={()=>{drag.current=null}} onDragStart={e=>e.preventDefault()}>
       {width > 0 && <>
         {tiles.map(tile => <img key={tile.key} src={tile.url} alt="" width={256} height={256}
-          className="absolute max-w-none" style={{left:tile.left, top:tile.top}} />)}
+          className="absolute max-w-none" style={{position:"absolute",maxWidth:"none",left:tile.left, top:tile.top}} />)}
+        {route.length>0&&<svg width="100%" height="100%" style={{position:"absolute",inset:0}}>
+          <polyline points={route.map(p=>{const v=pixel(p);return v.left+","+v.top}).join(" ")} stroke="#1262ca" strokeWidth={5} fill="none" strokeLinejoin="round"/>
+        </svg>}
         <img src={iconUrl("rider")} alt="Delivery rider" width={34} height={34}
-          className="absolute" style={{...rider, transform:close ? (riderLeft ? "translate(-100%,-50%)" : "translate(0,-50%)") : "translate(-50%,-50%)"}} />
+          className="absolute" style={{position:"absolute",...rider, transform:close ? (riderLeft ? "translate(-100%,-50%)" : "translate(0,-50%)") : "translate(-50%,-50%)"}} />
         {customer && <img src={iconUrl("customer")} alt="Customer delivery address" width={34} height={34}
-          className="absolute" style={{...customer, transform:close ? (riderLeft ? "translate(0,-50%)" : "translate(-100%,-50%)") : "translate(-50%,-50%)"}} />}
+          className="absolute" style={{position:"absolute",...customer, transform:close ? (riderLeft ? "translate(0,-50%)" : "translate(-100%,-50%)") : "translate(-50%,-50%)"}} />}
       </>}
       <a className="absolute bottom-0 right-0 bg-white/95 px-1 text-[11px] underline"
         href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+    </div>
+    <div style={{display:"flex",justifyContent:"space-around",alignItems:"center",fontWeight:700}}>
+      <button type="button" style={{padding:12}} aria-label="Zoom out" onClick={()=>setZoom(z=>Math.max(-12,z-1))}>−</button>
+      <button type="button" style={{padding:12}} aria-label="Zoom in" onClick={()=>setZoom(z=>Math.min(10,z+1))}>＋</button>
+      <button type="button" onClick={()=>reset(false)}>Fit both</button>
+      <button type="button" onClick={()=>reset(true)}>Follow rider</button>
+    </div>
+    <div style={{padding:10}}>{!destination?"Address only · No delivery pin available.":enabled?<>{message||"Finding road route…"} <button type="button" onClick={()=>{setEnabled(false);setRoute([]);setMessage("")}}>Stop routing</button></>:<><button style={{fontWeight:800}} type="button" onClick={()=>setEnabled(true)}>Show road route</button> · Shares both points with OSRM</>}</div>
     </div>
   );
 }

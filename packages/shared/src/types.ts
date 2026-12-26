@@ -166,6 +166,9 @@ export type OrderTracking = {
 };
 
 export type Order = {
+  deliveryOtp?: string;
+  riderStars?: number | null;
+  riderReview?: string | null;
   id: string;
   status: OrderStatus;
   paymentMethod: PaymentMethod;

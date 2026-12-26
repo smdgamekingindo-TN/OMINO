@@ -53,6 +53,10 @@ export default function CartScreen() {
   const [line1, setLine1] = useState("");
   const [line2, setLine2] = useState("");
   const [landmark, setLandmark] = useState("");
+  const [name,setNameForDelivery]=useState<string|null>(null);
+  const [phoneForDelivery,setPhoneForDelivery]=useState<string|null>(null);
+  useEffect(()=>{setNameForDelivery(null);setPhoneForDelivery(null)},[user?.id]);
+  const recipient={name:name??user?.name??"",phone:phoneForDelivery??(user?.phone??"").replace(/^\+91/,"")};
   const [deliveryPoint,setDeliveryPoint] = useState<{lat:number;lng:number}>();
   const [addrPin, setAddrPin] = useState(pincode);
   const [addrCity, setAddrCity] = useState(serviceability?.city ?? "");
@@ -220,6 +224,9 @@ export default function CartScreen() {
   }
 
   async function handlePlaceOrder() {
+    if(!recipient.name.trim()||!(/^[6-9]\d{9}$/).test(recipient.phone)){
+      setOrderError("Enter the recipient’s name and 10-digit mobile number.");return;
+    }
     if (!bill) { setOrderError("Wait for your confirmed bill before placing the order."); return; }
     if (!selectedAddressId) {
       setOrderError("Select or add a delivery address");
@@ -229,6 +236,7 @@ export default function CartScreen() {
     setBusy(true);
     try {
       await placeOrder({
+        recipient,
         addressId: selectedAddressId,
         paymentMethod: "cod",
         expectedTotalPaise: bill.grandTotalPaise,
@@ -603,6 +611,9 @@ export default function CartScreen() {
                 )}
                 {addrError && <Text style={styles.errText}>{addrError}</Text>}
 
+                <Text style={styles.cardTitle}>Who will receive this order?</Text>
+                <TextInput style={{padding:12,borderWidth:1,borderColor:"#ccd5cf",borderRadius:12}} placeholder="Recipient name" maxLength={80} value={recipient.name} onChangeText={setNameForDelivery}/>
+                <TextInput style={{padding:12,borderWidth:1,borderColor:"#ccd5cf",borderRadius:12}} placeholder="10-digit mobile number" keyboardType="phone-pad" value={recipient.phone} onChangeText={v=>setPhoneForDelivery(v.replace(/\D/g,"").slice(-10))}/>
                 <Text style={[styles.cardTitle, { marginTop: 8 }]}>
                   Payment method
                 </Text>

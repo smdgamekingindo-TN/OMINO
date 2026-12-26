@@ -71,7 +71,7 @@ export async function listProducts(
     .select(productSelect)
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
-    .innerJoin(merchants, eq(products.merchantId, merchants.id))
+    .innerJoin(merchants, and(eq(products.merchantId, merchants.id),eq(merchants.isActive,true),eq(merchants.paused,false)))
     .where(where);
   return rows.map(toProduct);
 }
@@ -81,7 +81,7 @@ export async function getProduct(id: string) {
     .select(productSelect)
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
-    .innerJoin(merchants, eq(products.merchantId, merchants.id))
+    .innerJoin(merchants, and(eq(products.merchantId, merchants.id),eq(merchants.isActive,true),eq(merchants.paused,false)))
     .where(eq(products.id, id))
     .limit(1);
   if (!row) return null;

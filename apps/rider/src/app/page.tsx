@@ -3,7 +3,8 @@
 import Link from "next/link";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { deliveryDirections, formatInr, type AdminOrder } from "@omino/shared";
+import { DeliveryOverview } from "../../../web/src/components/GoogleDeliveryMap";
+import { formatInr, type AdminOrder } from "@omino/shared";
 import { API_URL } from "@/lib/api";
 import { enableWebPush, disableWebPush } from "@/lib/push";
 import {
@@ -20,6 +21,8 @@ export default function RiderPanelPage() {
   const [savedToken, setSavedToken] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
   const [availabilityUpdating, setAvailabilityUpdating] = useState(false);
+  const [codes,setCodes]=useState<Record<string,string>>({});
+  const [confirmed,setConfirmed]=useState<Record<string,number>>({});
   const [gpsActive, setGpsActive] = useState(false);
   const [lastGps, setLastGps] = useState<{ lat: number; lng: number } | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
@@ -189,9 +192,12 @@ export default function RiderPanelPage() {
           },
           body: JSON.stringify({ lat, lng }),
         });
-        if (res.ok) setLastGps({ lat, lng });
+        if(!res.ok)throw new Error();
+        setLastGps({lat,lng});
+        setConfirmed(v=>({...v,[orderId]:Date.now()}));
       } catch {
-        // GPS updates are best-effort; network failures must not escape the geolocation callback.
+        setConfirmed(v=>({...v,[orderId]:0}));
+        notify("GPS upload failed. Check your connection.");
       }
     },
     [savedToken, notify],
@@ -206,10 +212,11 @@ export default function RiderPanelPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${savedToken}`,
         },
-        body: JSON.stringify({ status, ...(cashCollected ? { cashCollected: true } : {}) }),
+        body: JSON.stringify({ status, otp:codes[orderId], ...(cashCollected ? { cashCollected: true } : {}) }),
       });
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error ?? "Could not update delivery status");
+      if(status==="out_for_delivery")setGpsActive(true);
       notify(`Order #${orderId.slice(0, 8)} → ${status.replaceAll("_", " ")}`);
       await loadOrders();
     } catch (err) {
@@ -232,7 +239,7 @@ export default function RiderPanelPage() {
   const earningsPaise = completedCount * 4000;
 
   useEffect(() => {
-    if (!gpsActive || !savedToken || !activeDeliveryIds) return;
+    if (!gpsActive || !savedToken || !activeDeliveryIds) {setConfirmed({});setLastGps(null);return;}
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
       setGpsActive(false);
       notify("GPS is not supported by this browser.");
@@ -244,11 +251,14 @@ export default function RiderPanelPage() {
       return;
     }
     const orderIds = activeDeliveryIds.split(",");
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        void Promise.all(orderIds.map((orderId) => pushGps(orderId, latitude, longitude))).catch(() => {});
-      },
+    let alive=true,last=0;
+    function send(pos:GeolocationPosition){
+      if(!alive||Date.now()-last<4000)return;
+      last=Date.now();
+      for(const id of orderIds)void pushGps(id,pos.coords.latitude,pos.coords.longitude);
+    }
+    const tick=setInterval(()=>navigator.geolocation.getCurrentPosition(send,()=>{}, {maximumAge:5000,timeout:12000,enableHighAccuracy:true}),25000);
+    const watchId = navigator.geolocation.watchPosition(send,
       (error) => {
         setGpsActive(false);
         notify(error.code === error.PERMISSION_DENIED
@@ -259,7 +269,7 @@ export default function RiderPanelPage() {
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
     );
-    return () => navigator.geolocation.clearWatch(watchId);
+    return () => {alive=false;clearInterval(tick);navigator.geolocation.clearWatch(watchId)};
   }, [gpsActive, savedToken, activeDeliveryIds, pushGps, notify]);
 
   if (!savedToken) {
@@ -382,6 +392,8 @@ export default function RiderPanelPage() {
           <section className="space-y-3 rounded-2xl border border-divider bg-white p-4">
             <div>
               <h2 className="text-base font-extrabold text-ink">Rider account</h2>
+              <section className="my-3 rounded-xl bg-canvas p-3 text-sm"><strong>Ratings & reviews · {orders.find(o=>o.riderStars)?.tracking?.rider.rating??"Not rated"}</strong>
+              {orders.filter(o=>o.riderStars).map(o=><p key={o.id} className="mt-2 break-words">{o.riderStars}★ {o.riderReview}</p>)}</section>
               <p className="mt-1 text-xs text-muted">Manage availability and review delivery activity.</p>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -429,7 +441,8 @@ export default function RiderPanelPage() {
           </div>
         ) : (
           activeDeliveries.map((order) => {
-            const navUrl = deliveryDirections(order.address, order.tracking?.customerCoords);
+            const target=order.tracking?.customerCoords;
+            const live=gpsActive&&Date.now()-(confirmed[order.id]??0)<90000;
             return (
               <div
                 key={order.id}
@@ -468,6 +481,11 @@ export default function RiderPanelPage() {
                   ))}
                 </div>
 
+                {order.status==="out_for_delivery"&&<div className="my-3 grid gap-3">
+                  {target ? (live&&lastGps?<DeliveryOverview key={order.id} origin={lastGps} destination={target}/>:<p>Start GPS for in-app directions.</p>):<p className="text-xs">Address only · No GPS destination was shared.</p>}
+                  <label className="text-sm font-bold">Delivery OTP
+                    <input className="mt-1 w-full rounded-xl border p-3 tracking-widest" inputMode="numeric" placeholder="6 digits" value={codes[order.id]??""} onChange={e=>setCodes({...codes,[order.id]:e.target.value.replace(/\D/g,"").slice(0,6)})}/>
+                  </label></div>}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-2">
                     <a
@@ -476,14 +494,7 @@ export default function RiderPanelPage() {
                     >
                       📞 Call
                     </a>
-                    <a
-                      href={navUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center rounded-xl border border-field px-3 py-2 text-xs font-bold text-ink"
-                    >
-                      🗺️ Directions
-                    </a>
+                    {order.status==="out_for_delivery" && <>
                     <button
                       type="button"
                       onClick={() => setGpsActive((v) => !v)}
@@ -493,8 +504,8 @@ export default function RiderPanelPage() {
                           : "border-zinc-200 text-ink"
                       }`}
                     >
-                      {gpsActive ? "📡 GPS Live" : "📡 Start GPS"}
-                    </button>
+                      {live?"GPS live":gpsActive?"Connecting GPS…":"Start GPS"}
+                    </button></>}
                   </div>
 
                   <div className="flex flex-wrap gap-2">

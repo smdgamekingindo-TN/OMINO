@@ -1,0 +1,15 @@
+ALTER TABLE riders ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false;
+ALTER TABLE riders ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false;
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_otp text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS otp_failures integer NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_name text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_phone text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_stars integer;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_review text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS gps_at timestamptz;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS destination jsonb;
+ALTER TABLE riders ALTER COLUMN rating SET DEFAULT 'Not rated';
+UPDATE riders SET rating='Not rated' WHERE rating='4.9★' AND NOT EXISTS (SELECT 1 FROM orders WHERE assigned_rider_id=riders.id AND rider_stars IS NOT NULL);
+UPDATE orders SET delivery_otp=(100000+abs(hashtextextended(gen_random_uuid()::text,0)%900000))::text WHERE status_override='out_for_delivery' AND delivery_otp IS NULL;

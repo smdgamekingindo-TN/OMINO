@@ -1836,6 +1836,15 @@ describe("OMINO API endpoints", () => {
     );
     assert.equal(reassignDuringDelivery.status, 409);
 
+    async function deliveryCode(id:string){
+      const response=await app.request("/orders/"+id,{headers:{Authorization:`Bearer ${session.token}`}});
+      const {order}=await response.json() as {order:{deliveryOtp:string}};
+      assert.match(order.deliveryOtp,/^[0-9]{6}$/);
+      return order.deliveryOtp;
+    }
+    assert.equal("deliveryOtp" in riderLocationBody.order,false);
+    const wrong=await app.request(`/rider/orders/${riderOrder.id}/status`,{method:"PATCH",headers:{"Content-Type":"application/json",Authorization:`Bearer ${riderSession.token}`},body:JSON.stringify({status:"delivered",cashCollected:true,otp:"000000"})});
+    assert.equal(wrong.status,400);
     const riderDelivered = await app.request(
       `/rider/orders/${riderOrder.id}/status`,
       {
@@ -1844,10 +1853,13 @@ describe("OMINO API endpoints", () => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${riderSession.token}`,
         },
-        body: JSON.stringify({ status: "delivered", cashCollected: true }),
+        body: JSON.stringify({ status: "delivered", otp:await deliveryCode(riderOrder.id), cashCollected: true }),
       },
     );
     assert.equal(riderDelivered.status, 200);
+    const review=()=>app.request(`/orders/${riderOrder.id}/rider-review`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.token}`},body:JSON.stringify({stars:4,review:"Prompt"})});
+    assert.equal((await review()).status,200);
+    assert.equal((await review()).status,409);
     const riderDeliveredBody = (await riderDelivered.json()) as {
       order: { status: string; paymentStatus: string; codCollectedAt: string | null; codCollectedAmountPaise: number | null };
     };
@@ -1928,7 +1940,7 @@ describe("OMINO API endpoints", () => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${riderSession.token}`,
         },
-        body: JSON.stringify({ status: "delivered" }),
+        body: JSON.stringify({ status: "delivered",otp:await deliveryCode(prepaidOrder.id) }),
       },
     );
     assert.equal(prepaidDelivered.status, 200);

@@ -77,6 +77,8 @@ export default function OrdersScreen() {
   const [migrationDevOtp, setMigrationDevOtp] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(user?.name ?? "");
+  const [reviews,setReviews]=useState<Record<string,string>>({});
+  const [saved,setSaved]=useState<Record<string,number>>({});
   const [ratings, setRatings] = useState<Record<string, number>>({});
   const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
   const [submittedReviews, setSubmittedReviews] = useState<Record<string, boolean>>({});
@@ -398,6 +400,11 @@ export default function OrdersScreen() {
                         ? "Delivery completed"
                         : order.status === "cancelled" ? "Tracking ended" : "Tracking starts after pickup."}
                   </Text>
+                  {order.deliveryOtp&&order.status==="out_for_delivery"&&<Text style={styles.subtext}>Delivery OTP {order.deliveryOtp} · Share only after receiving the order.</Text>}
+                  {order.status==="delivered"&&rider?.phone&&(order.riderStars||saved[order.id]?<Text>Rider rating · {order.riderStars||saved[order.id]}★</Text>:<View>
+                    <TextInput style={styles.input} maxLength={400} placeholder="Optional rider review" value={reviews[order.id]??""} onChangeText={v=>setReviews({...reviews,[order.id]:v})}/>
+                    <Text>Tap to submit your rider rating</Text><View style={{flexDirection:"row"}}>{[1,2,3,4,5].map(stars=><Pressable key={stars} style={{padding:10}} onPress={async()=>{try{await api.reviewRider(order.id,stars,reviews[order.id]??"");setSaved({...saved,[order.id]:stars})}catch{Alert.alert("Could not save review")}}}><Text>{stars}★</Text></Pressable>)}</View>
+                  </View>)}
                   <DeliveryProgress progress={progress} status={order.status} />
                 </View>
 

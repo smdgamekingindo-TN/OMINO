@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowUpRight,
+
   Bike,
   LifeBuoy,
   Link as UiLink,
@@ -14,10 +14,10 @@ import {
   Store,
 } from "lucide-react";
 import { Artwork } from "@/components/Artwork";
-import { DeliveryOverview, GoogleDeliveryMap } from "./GoogleDeliveryMap";
+import { DeliveryOverview } from "./GoogleDeliveryMap";
 import Link from "next/link";
-import { useState } from "react";
-import { deliveryDirections, validPoint, formatInr, type Order, type OrderStatus } from "@omino/shared";
+import { useState, useEffect } from "react";
+import { validPoint, formatInr, type Order, type OrderStatus } from "@omino/shared";
 import { api } from "@/lib/api";
 
 const STATUS_STEPS: { id: OrderStatus; label: string }[] = [
@@ -43,6 +43,10 @@ export function LiveOrderTracker({
   cancelling?: boolean;
 }) {
   const [mapMode, setMapMode] = useState<"route" | "osm">("osm");
+  const [feedback,setFeedback]=useState("");
+  const [submitted,setSubmitted]=useState(false);
+  const [reviewError,setReviewError]=useState("");
+  useEffect(()=>{setRating(0);setSubmitted(false);setFeedback("");setReviewError("")},[order.id]);
   const [rating, setRating] = useState<number>(0);
   const [copiedLink, setCopiedLink] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
@@ -192,28 +196,11 @@ export function LiveOrderTracker({
           </div>}
         </div>
 
+        {order.deliveryOtp && order.status==="out_for_delivery" && <div className="my-3 rounded-xl bg-white p-3 text-sm text-emerald-950">Delivery OTP <strong className="text-lg tracking-widest">{order.deliveryOtp}</strong><p>Share only when the order is in your hands.</p></div>}
         {mapMode === "osm" && riderCoords ? (
           <div className="relative mt-2 overflow-hidden rounded-xl border border-[#E7ECF0] bg-zinc-100">
-            {process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ? (
-              <GoogleDeliveryMap
-                origin={riderCoords}
-                destination={order.tracking?.customerCoords}
-                destinationAddress={[order.address.line1, order.address.line2, order.address.landmark,
-                  order.address.city, order.address.pincode, "India"].filter(Boolean).join(", ")}
-                live
-              />
-            ) : (
-              <DeliveryOverview origin={riderCoords} destination={validPoint(customer) ? customer : undefined} />
-            )}
-            <div className="flex items-center justify-between bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-[#525C6A]">
-              <a
-                className="font-bold text-[#5141C5] hover:underline"
-                target="_blank"
-                rel="noreferrer"
-                href={deliveryDirections(order.address, order.tracking?.customerCoords, riderCoords)}
-              >
-                View route in Google Maps <ArrowUpRight aria-hidden className="inline-block align-middle" size="1.1em" />
-              </a>
+            <DeliveryOverview origin={riderCoords} destination={validPoint(customer) ? customer : undefined} />
+            <div className="bg-white px-3 py-2 text-xs text-slate-700">
               <span>
                 <MapPin aria-hidden className="inline-block align-middle" size="1.1em" /> {order.address.label} ({order.address.pincode})
               </span>
@@ -311,12 +298,12 @@ export function LiveOrderTracker({
         )}
 
         {/* Delivery Rating when Delivered */}
-        {order.status === "delivered" && (
+        {order.status === "delivered" && rider?.phone && (order.riderStars || submitted ? <p>Thanks for rating your rider {order.riderStars||rating}/5.</p> :
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E7ECF0] bg-white px-3 py-2.5 text-xs">
             <span className="font-bold text-[#14181F]">
               {rating > 0
-                ? `Thanks for rating ${rating}/5!`
-                : "Rate your 10-min delivery:"}
+                ? `Rider rating · ${rating}/5`
+                : "Rate your rider"}
             </span>
             <div className="flex gap-1">
               {[1, 2, 3, 4, 5].map((star) => (
@@ -332,6 +319,8 @@ export function LiveOrderTracker({
                 </button>
               ))}
             </div>
+            <input className="w-full rounded-lg border p-2" maxLength={400} placeholder="Optional review for your rider" value={feedback} onChange={e=>setFeedback(e.target.value)}/>
+            <button type="button" className="rounded-lg bg-emerald-800 px-4 py-2 text-white disabled:opacity-50" disabled={!rating} onClick={async()=>{try{await api.reviewRider(order.id,rating,feedback);setSubmitted(true)}catch(e){setReviewError(e instanceof Error?e.message:"Could not save review")}}}>Submit review</button>{reviewError}
           </div>
         )}
 
