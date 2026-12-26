@@ -90,7 +90,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test admin photo encoding and pending cart quantities
-        run: node --experimental-strip-types --test tests/admin-photo.test.mjs tests/mobile-photo.test.mjs tests/pending-quantity.test.mjs tests/delivery-viewport.test.mjs
+        run: node --experimental-strip-types --test tests/admin-photo.test.mjs tests/product-photo-match.test.mjs apps/admin/product-import.test.mjs tests/mobile-photo.test.mjs tests/pending-quantity.test.mjs tests/delivery-viewport.test.mjs
 
       - name: Test Android update selection
         run: node --experimental-strip-types --test tests/android-updates.test.mjs

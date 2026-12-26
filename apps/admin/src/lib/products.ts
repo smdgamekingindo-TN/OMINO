@@ -36,7 +36,7 @@ export async function readRows(file: File, categories: Category[], products: Ide
       name.length < 2 || name.length > (image ? 80 : 120) || brand.length > 60 || unit.length > (image ? 30 : 40) ||
       item.emoji.length > (image ? 8 : 16) || item.tint.length < 4 || item.tint.length > (image ? 16 : 20) ? "Check product details" : "";
     seen.add(id);
-    return { item, image, category: category?.name || hint, error, line: Number(row.__rowNum__ ?? index + 1) + 1 };
+    return { item, image, sku:get("sku"), category: category?.name || hint, error, line: Number(row.__rowNum__ ?? index + 1) + 1 };
   });
 }
 
@@ -95,6 +95,7 @@ export async function photoSources(files: File[]) {
       }
     }
     return {
+      names: Array.from(sources.keys()),
       async read(name: string) {
         if (/^https:\/\//i.test(name)) {
           const url = new URL(name);

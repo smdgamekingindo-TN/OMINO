@@ -240,32 +240,31 @@ export default function AdminPage() {
   };
 
   function downloadSampleProductsXlsx() {
+    const categories = (data?.categories ?? []).flatMap(c=>c.children?.length ? c.children : [c]);
     const ws = XLSX.utils.json_to_sheet([
-      {
-        name: "Organic Honey",
-        brand: "OMINO Pure",
-        unit: "250 g",
-        emoji: "🍯",
-        tint: "#FFF8E1",
-        priceRupees: 149,
-        mrpRupees: 199,
-        category: "dairy",
-        image: "",
-      },
-      {
-        name: "Paracetamol 650mg",
-        brand: "Dolo",
-        unit: "15 tabs",
-        emoji: "💊",
-        tint: "#FCE8EC",
-        priceRupees: 30,
-        mrpRupees: 35,
-        category: "pain-fever",
-        image: "",
-      },
+      {name:"Organic Honey",brand:"OMINO Pure",unit:"250 g",priceRupees:149,mrpRupees:199,
+        category:categories[0]?.slug ?? "replace-with-category",sku:"HONEY250",image:"honey.jpg",emoji:"🍯",tint:"#FFF8E1"},
+      {name:"Organic Honey",brand:"OMINO Pure",unit:"500 g",priceRupees:279,mrpRupees:349,
+        category:categories[0]?.slug ?? "replace-with-category",sku:"HONEY500",image:"",emoji:"🍯",tint:"#FFF8E1"},
     ]);
+    ws["!cols"] = [26,20,12,16,16,28,18,28,10,12].map(wch=>({wch}));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Products");
+    const guide = XLSX.utils.aoa_to_sheet([
+      ["Replace both sample rows. Select a real category slug from the Categories tab."],
+      ["Price and MRP are in rupees. Example: 49.50. Use up to 500 products and 50 photo rows."],
+      ["Choose a ZIP or select photos together with this workbook in Admin."],
+      ["Row 2: type a filename in image, e.g. honey.jpg, or use a direct HTTPS image URL."],
+      ["Row 3: leave image blank and select HONEY500.jpg to match SKU HONEY500."],
+      ["Without SKU or image, name the photo after the product. SKU only matches photos and is not saved."],
+      ["Use JPEG, PNG or WebP up to 8 MB each. Do not paste pictures into cells."],
+      ["Preview the batch. Add or change photos in the preview before importing."],
+    ]);
+    guide["!cols"] = [{wch:115}];
+    XLSX.utils.book_append_sheet(wb,guide,"Instructions");
+    const lookup = XLSX.utils.aoa_to_sheet([["Category","Slug"],...categories.map(c=>[c.name,c.slug])]);
+    lookup["!cols"] = [{wch:42},{wch:42}];
+    XLSX.utils.book_append_sheet(wb,lookup,"Categories");
     XLSX.writeFile(wb, "omino-products-sample.xlsx");
   }
 
