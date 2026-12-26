@@ -30,7 +30,7 @@ function mapIcon(maps: any, kind: "rider" | "customer" | "store") {
 
 let mapsLoader: Promise<any> | null = null;
 
-async function loadGoogleMaps() {
+export async function loadGoogleMaps() {
   if (window.google?.maps) return window.google.maps;
   if (!mapsLoader) {
     mapsLoader = (async () => {

@@ -21,11 +21,11 @@
 <div class="tag">Local shopping &amp; delivery</div>
 <h1>Your neighbourhood,<br> <em>delivered.</em></h1>
 <p>OMINO brings local shops, riders and customers together, from the first order to the doorstep.</p>
-<form id="coverage"><label for="pin">Check delivery in your area</label>
-<div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="3"/></svg>
-<input type="text" id="pin" placeholder="6-digit PIN code" inputmode="numeric" maxlength="6" autocomplete="postal-code" pattern="[1-9][0-9]{5}" required>
-<button type="submit">Check area</button></div>
-<output aria-live="polite"></output><small>Check location uses BigDataCloud to find your PIN code from GPS. You can also enter it manually.</small></form>
+<form id="coverage">
+<button type="submit" aria-describedby="location-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3"/></svg>Check area</button>
+<output aria-live="polite"></output>
+<small id="location-note">Allow location access to check delivery. We use BigDataCloud or Photon to find your area.</small>
+</form>
 </div>
 <img class="scene" src="/street.svg" width="600" height="432" alt="An OMINO delivery scooter outside a neighbourhood shop">
 </section>

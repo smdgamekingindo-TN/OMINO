@@ -1,104 +1,86 @@
 const form = document.querySelector("#coverage");
-const input = form.querySelector("input");
 const result = form.querySelector("output");
 const button = form.querySelector("button");
-let pending;
-let attempt = 0;
-input.addEventListener("input", () => {
-  attempt++;
-  pending?.abort();
-  result.textContent = "";
-});
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  attempt++;
-  if (!form.reportValidity()) return;
-  pending?.abort();
-  const controller = new AbortController();
-  pending = controller;
-  const pin = input.value;
-  const timeout = setTimeout(() => controller.abort(), 15000);
-  button.disabled = true;
-  result.textContent = "Checking delivery…";
-  try {
-    const response = await fetch("/coverage/" + pin, {
-      signal: controller.signal,
-      cache: "no-store",
-    });
-    if (!response.ok) throw new Error();
-    const data = await response.json();
-    if (data.pincode !== pin || typeof data.serviceable !== "boolean")
-      throw new Error();
-    if (input.value !== pin || pending !== controller) return;
-    result.textContent = data.serviceable
-      ? "We deliver to " +
-        (data.city ? data.city + " · " : "") +
-        pin +
-        (data.etaMinutes ? " in about " + data.etaMinutes + " min." : ".")
-      : "We don’t deliver to " + pin + " yet.";
-  } catch {
-    if (input.value === pin && pending === controller)
-      result.textContent = "Couldn’t check delivery. Please try again.";
-  } finally {
-    clearTimeout(timeout);
-    if (pending === controller) button.disabled = false;
-  }
-});
 
-document.querySelector("#locate").addEventListener("click", (event) => {
-  event.preventDefault();
-  form.scrollIntoView({ block: "center" });
-  const current = ++attempt;
-  pending?.abort();
-  button.disabled = false;
-  const fallback = (message) => {
-    if (attempt !== current) return;
-    result.textContent = message + " Enter your PIN code to check delivery.";
-    input.focus({ preventScroll: true });
-  };
-  if (!navigator.geolocation) return fallback("Location is unavailable.");
-  result.textContent = "Finding your location…";
-  navigator.geolocation.getCurrentPosition(
-    async ({ coords }) => {
-      if (attempt !== current) return;
-      const controller = new AbortController();
-      pending = controller;
-      const timeout = setTimeout(() => controller.abort(), 12000);
-      try {
-        const params = new URLSearchParams({
-          latitude: coords.latitude.toFixed(4),
-          longitude: coords.longitude.toFixed(4),
-          localityLanguage: "en",
-        });
-        const res = await fetch(
-          "https://api.bigdatacloud.net/data/reverse-geocode-client?" + params,
-          {
-            signal: controller.signal,
-            cache: "no-store",
-            referrerPolicy: "no-referrer",
-            credentials: "omit",
-          },
-        );
-        if (!res.ok) throw Error();
-        const place = await res.json();
-        if (attempt !== current) return;
-        const pin = String(place.postcode ?? "").trim();
-        if (place.countryCode !== "IN" || !/^[1-9]\d{5}$/.test(pin))
-          return fallback("We couldn’t identify an Indian PIN code.");
-        input.value = pin;
-        form.requestSubmit();
-      } catch {
-        fallback("We couldn’t identify your area.");
-      } finally {
-        clearTimeout(timeout);
-      }
+async function readJSON(url, timeout = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal, cache: "no-store", credentials: "omit",
+      referrerPolicy: "strict-origin",
+    });
+    if (!response.ok) throw Error();
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function findArea(coords) {
+  const lat = coords.latitude.toFixed(4);
+  const lon = coords.longitude.toFixed(4);
+  const lookups = [
+    async () => readJSON("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lon + "&localityLanguage=en"),
+    async () => {
+      const data = await readJSON("https://photon.komoot.io/reverse?lat=" + lat + "&lon=" + lon + "&radius=0.15&limit=1");
+      const place = data.features[0].properties;
+      return {countryCode:place.countrycode, postcode:place.postcode, locality:place.district || place.city};
     },
-    (error) =>
-      fallback(
-        error.code === 1
-          ? "Location access denied."
-          : "Couldn’t get a GPS fix.",
-      ),
-    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
-  );
-});
+  ];
+  for (const lookup of lookups) {
+    const place = await lookup().catch(() => null);
+    const country = String(place?.countryCode || "").toUpperCase();
+    if (country && country !== "IN") return {outside:true};
+    const pin = String(place?.postcode || "").replace(/\s/g, "");
+    if (country === "IN" && /^[1-9]\d{5}$/.test(pin))
+      return {pin, name:place.locality || place.city};
+  }
+  return null;
+}
+
+async function checkArea(event) {
+  event.preventDefault();
+  form.scrollIntoView({block:"center"});
+  if (button.disabled) return;
+  if (!navigator.geolocation) {
+    result.textContent = "Open this page in a browser with location access.";
+    return;
+  }
+  button.disabled = true;
+  result.textContent = "Finding your current location…";
+  try {
+    const {coords} = await new Promise((resolve, reject) =>
+      navigator.geolocation.getCurrentPosition(resolve, reject,
+        {enableHighAccuracy:true, timeout:15000, maximumAge:0}));
+    if (coords.accuracy > 500) {
+      result.textContent = "Location is approximate. Enable precise location and tap Check area again.";
+      return;
+    }
+    result.textContent = "Checking delivery at your location…";
+    const area = await findArea(coords);
+    if (area?.outside) {
+      result.textContent = "We currently deliver only in Kakinada, India.";
+      return;
+    }
+    if (!area) {
+      result.textContent = "Location found, but the address lookup is unavailable. Check your connection and try again.";
+      return;
+    }
+    const data = await readJSON("/coverage/" + area.pin, 30000);
+    if (data.pincode !== area.pin || typeof data.serviceable !== "boolean") throw Error();
+    const name = area.name || data.city || "your area";
+    result.textContent = data.serviceable
+      ? "We deliver to " + name + (data.etaMinutes ? " in about " + data.etaMinutes + " min." : ".")
+      : "We don’t deliver to " + name + " yet.";
+  } catch (error) {
+    result.textContent = error.code === 1 ? "Allow location in your browser’s site settings, then tap Check area."
+      : error.code === 2 || error.code === 3 ? "Turn on device location and tap Check area again."
+      : "Location found, but the delivery service is unavailable. Please try again.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+form.addEventListener("submit", checkArea);
+document.querySelector("#locate").addEventListener("click", checkArea);

@@ -3,79 +3,63 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
-function setup() {
-  const handlers = {};
-  const input = {
-    value: "",
-    focus() {},
-    addEventListener: (k, fn) => (handlers[k] = fn),
-  };
-  const output = {};
-  const button = {};
+const source = readFileSync(new URL("public/coverage.js", import.meta.url), "utf8");
+async function check({error, accuracy=20, primary, secondary, service, header=false}) {
+  const calls = [], handlers = {}, output = {}, button = {};
   const form = {
-    querySelector: (k) => ({ input, output, button })[k],
-    reportValidity: () => true,
-    addEventListener: input.addEventListener,
+    querySelector: key => ({output,button})[key],
+    addEventListener: (key,fn) => handlers[key] = fn,
     scrollIntoView() {},
-    requestSubmit() {
-      this.submitted = handlers.submit({ preventDefault() {} });
-    },
   };
-  const calls = [];
-  const locator = {
-    getCurrentPosition(success, failure) {
-      Object.assign(handlers, { success, failure });
-    },
-  };
-  runInNewContext(
-    readFileSync(new URL("public/coverage.js", import.meta.url), "utf8"),
-    {
-      document: { querySelector: (k) => (k === "#coverage" ? form : input) },
-      navigator: { geolocation: locator },
-      AbortController,
-      URLSearchParams,
-      setTimeout,
-      clearTimeout,
-      fetch: async (url) => {
-        calls.push(url);
-        return {
-          ok: true,
-          json: async () =>
-            url.startsWith("/coverage/")
-              ? { pincode: url.slice(-6), serviceable: true, city: "Kakinada" }
-              : { countryCode: "IN", postcode: "533001" },
-        };
-      },
-    },
-  );
-  assert.equal(handlers.success, undefined);
-  handlers.click({ preventDefault() {} });
-  return { handlers, input, output, calls, form };
+  runInNewContext(source, {
+    document:{querySelector:() => form}, AbortController, setTimeout, clearTimeout,
+    navigator:{geolocation:{getCurrentPosition(ok,fail,options) {
+      assert.equal(options.maximumAge,0);
+      assert.ok(options.enableHighAccuracy);
+      if (error) fail({code:error});
+      else ok({coords:{latitude:16.989, longitude:82.247, accuracy}});
+    }}},
+    async fetch(url) {
+      calls.push(url);
+      const payload = url.startsWith("/coverage/") ? service : url.includes("photon.") ? secondary : primary;
+      if (!payload) throw Error("offline");
+      return {ok:true,json:async()=>payload};
+    }
+  });
+  await handlers[header ? "click" : "submit"]({preventDefault(){}});
+  assert.equal(button.disabled,false);
+  return {calls,message:output.textContent};
 }
 
-test("location click checks the detected PIN", async () => {
-  const { handlers, input, output, calls, form } = setup();
-  await handlers.success({ coords: { latitude: 16.9, longitude: 82.2 } });
-  await form.submitted;
-  assert.equal(input.value, "533001");
-  assert.equal(calls[1], "/coverage/533001");
-  assert.match(output.textContent, /Kakinada/);
+const primary = {postcode:"533 001",countryCode:"IN"};
+const service = {pincode:"533001",city:"Kakinada",serviceable:true,etaMinutes:10};
+test("no manual PIN, current location checks delivery from either control", async () => {
+  assert.doesNotMatch(readFileSync(new URL("index.html",import.meta.url),"utf8"), /<input|enter.*pin code/i);
+  for (const header of [true,false]) {
+    const {calls,message} = await check({primary,service,header});
+    assert.match(calls[0],/latitude=16.9890&longitude=82.2470/);
+    assert.equal(calls[1],"/coverage/533001");
+    assert.match(message,/Kakinada.*10 min/);
+  }
 });
-test("permission denial keeps manual delivery checks available", async () => {
-  const { handlers, input, output, calls, form } = setup();
-  handlers.failure({ code: 1 });
-  assert.match(output.textContent, /denied/);
-  input.value = "533002";
-  handlers.input();
-  form.requestSubmit();
-  await form.submitted;
-  assert.deepEqual(calls, ["/coverage/533002"]);
+test("fallback uses nearby postcode after missing postcode or network error", async () => {
+  for (const first of [undefined,{countryCode:"IN",city:"Kakinada"}]) {
+    const secondary = {features:[{properties:{countrycode:"in",postcode:"533002"}}]};
+    const {calls,message} = await check({primary:first,secondary,service:{pincode:"533002",serviceable:false}});
+    assert.equal(calls[2],"/coverage/533002");
+    assert.match(message,/yet/);
+  }
 });
-test("late GPS results cannot replace typed PINs", async () => {
-  const { handlers, input, calls } = setup();
-  input.value = "533003";
-  handlers.input();
-  await handlers.success({ coords: { latitude: 16.9, longitude: 82.2 } });
-  assert.deepEqual(calls, []);
-  assert.equal(input.value, "533003");
+test("permission denial, timeout and inaccurate location never make requests", async () => {
+  for (const args of [{error:1},{error:3},{accuracy:1500}]) {
+    const {calls,message} = await check(args);
+    assert.equal(calls.length,0);
+    assert.match(message,/location/i);
+  }
+});
+test("outside India, offline and mismatched results never promise delivery", async () => {
+  assert.match((await check({primary:{countryCode:"US"}})).message,/only in Kakinada/);
+  assert.match((await check({})).message,/address lookup/);
+  for (const data of [undefined,{...service,pincode:"533002"}])
+    assert.match((await check({primary,service:data})).message,/delivery service is unavailable/);
 });

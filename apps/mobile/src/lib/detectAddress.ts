@@ -21,8 +21,9 @@ export async function detectAddress() {
   if (permission.status !== "granted") throw new Error("Allow location access or enter your address manually.");
   if (!(await Location.hasServicesEnabledAsync())) throw new Error("Turn on device location or enter your address manually.");
   const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+  if (coords.accuracy != null && coords.accuracy > 500) throw new Error("Enable precise location and try again.");
   const places = await Location.reverseGeocodeAsync({ latitude: coords.latitude, longitude: coords.longitude });
-  const candidates = places.map(describePlace).filter(p => p.details);
+  const candidates = places.filter(place => !place.isoCountryCode || place.isoCountryCode.toUpperCase() === "IN").map(describePlace).filter(p => p.details);
   const best = candidates.find(p => p.pin && p.city) ?? candidates.find(p => p.pin) ?? candidates[0];
   if (!best) throw new Error("No address was found here. Enter it manually.");
   return best;

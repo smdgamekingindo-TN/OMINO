@@ -29,9 +29,6 @@ const SEARCH_HINTS = [
   'Search "atta"',
 ];
 
-const QUICK_PINCODES = ["533001", "560034", "560038", "560095", "560102"];
-
-
 /** Customer home screen — mirrors apps/web Storefront mobile view. */
 export default function HomeScreen() {
   const {
@@ -66,7 +63,7 @@ export default function HomeScreen() {
   const [addingComboId, setAddingComboId] = useState<string | null>(null);
 
   const [pincodeOpen, setPincodeOpen] = useState(false);
-  const [pinInput, setPinInput] = useState(pincode);
+
   const [locating, setLocating] = useState(false);
   const [detected, setDetected] = useState<Awaited<ReturnType<typeof detectAddress>> | null>(null);
   const here = detected?.pin === pincode ? detected : null;
@@ -82,9 +79,7 @@ export default function HomeScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    setPinInput(pincode);
-  }, [pincode]);
+
 
   useEffect(() => {
     const q = search.trim();
@@ -168,39 +163,20 @@ export default function HomeScreen() {
     }
   }
 
-  async function applyPincode(nextPin: string, gps = false) {
-    if (!gps) setDetected(null);
-    const clean = nextPin.replace(/\D/g, "").slice(0, 6);
-    setPinInput(clean);
-    if (clean.length !== 6) {
-      setLocationMessage("Enter a valid 6-digit pincode.");
-      return;
-    }
-    try {
-      const res = await checkPincode(clean);
-      if (res.serviceable) {
-        setLocationMessage("");
-        setPincodeOpen(false);
-      } else {
-        setLocationMessage(res.message || `OMINO is not serving ${clean} yet.`);
-      }
-    } catch (err) {
-      setLocationMessage(err instanceof Error ? err.message : "Could not check this pincode.");
-    }
-  }
-
   async function useCurrentLocation() {
     setLocating(true);
+    setDetected(null);
     setLocationMessage("");
     try {
       const address = await detectAddress();
       setDetected(address);
-      setPinInput(address.pin);
+
       if (!address.pin) {
-        setLocationMessage("Please enter the missing 6-digit pincode.");
+        setLocationMessage("Location found. Try precise location again or add a delivery address in your cart.");
         return;
       }
-      await applyPincode(address.pin, true);
+      const status = await checkPincode(address.pin);
+      setLocationMessage(status.serviceable ? "We deliver to this location." : "We don’t deliver to this location yet.");
     } catch (err) {
       setLocationMessage(err instanceof Error ? err.message : "Unable to detect your location.");
     } finally {
@@ -308,7 +284,7 @@ export default function HomeScreen() {
               <Text style={{ fontWeight: "800" }}>{serviceability.pincode}:</Text> {serviceability.message}
             </Text>
             <Pressable onPress={() => setPincodeOpen(true)} style={styles.warnBtn}>
-              <Text style={styles.warnBtnText}>Switch pincode</Text>
+              <Text style={styles.warnBtnText}>Check area</Text>
             </Pressable>
           </View>
         )}
@@ -607,36 +583,11 @@ export default function HomeScreen() {
             </View>
             <Pressable onPress={useCurrentLocation} disabled={locating} style={styles.locationBtn}>
               <Text style={styles.locationBtnText}>
-                {locating ? "Detecting your location…" : "◎ Use my current location"}
+                {locating ? "Detecting your location…" : "Check area"}
               </Text>
             </Pressable>
             {detected && <Text style={styles.pinInfoText}>{detected.details}</Text>}
             {!!locationMessage && <Text style={styles.locationMessage}>{locationMessage}</Text>}
-            <View style={styles.pinRow}>
-              <TextInput
-                value={pinInput}
-                onChangeText={(t) => setPinInput(t.replace(/\D/g, "").slice(0, 6))}
-                maxLength={6}
-                keyboardType="number-pad"
-                placeholder="6-digit pincode"
-                placeholderTextColor="#A1A1AA"
-                style={styles.pinInput}
-              />
-              <Pressable onPress={() => void applyPincode(pinInput)} style={styles.pinBtn}>
-                <Text style={styles.pinBtnText}>Apply</Text>
-              </Pressable>
-            </View>
-            <View style={styles.pinChips}>
-              {QUICK_PINCODES.map((p) => (
-                <Pressable
-                  key={p}
-                  onPress={() => void applyPincode(p)}
-                  style={[styles.pinChip, p === pincode && styles.pinChipActive]}
-                >
-                  <Text style={[styles.pinChipText, p === pincode && styles.pinChipTextActive]}>{p}</Text>
-                </Pressable>
-              ))}
-            </View>
           </View>
         </View>
       </Modal>
@@ -896,33 +847,8 @@ const styles = StyleSheet.create({
   pinInfoCity: { fontSize: 13, fontWeight: "800", color: OminoTheme.primary },
   pinInfoPin: { fontSize: 22, fontWeight: "900", letterSpacing: 1, color: OminoTheme.ink, marginTop: 4 },
   pinInfoText: { fontSize: 12, color: OminoTheme.mutedSoft, marginTop: 6 },
-  locationBtn: { borderRadius: 12, backgroundColor: OminoTheme.primarySoft, padding: 12, alignItems: "center" },
-  locationBtnText: { fontSize: 13, fontWeight: "800", color: OminoTheme.primaryStrong },
+  locationBtn: { borderRadius: 12, backgroundColor: OminoTheme.primarySoft, padding: 17, alignItems: "center" },
+  locationBtnText: { fontSize: 16, fontWeight: "800", color: OminoTheme.primaryStrong },
   locationMessage: { fontSize: 12, color: OminoTheme.mutedSoft },
-  pinRow: { flexDirection: "row", gap: 8 },
-  pinInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: "#D4D4D8",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 14,
-    color: OminoTheme.ink,
-  },
-  pinBtn: { borderRadius: 10, backgroundColor: OminoTheme.primary, paddingHorizontal: 16, justifyContent: "center" },
-  pinBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
-  pinChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  pinChip: {
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#E4E4E7",
-    backgroundColor: "#F4F4F5",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  pinChipActive: { borderColor: OminoTheme.primary, backgroundColor: OminoTheme.primarySoft },
-  pinChipText: { fontSize: 12, fontWeight: "600", color: "#3F3F46" },
-  pinChipTextActive: { color: OminoTheme.primary },
 
 });

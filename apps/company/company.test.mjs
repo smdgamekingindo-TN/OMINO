@@ -4,7 +4,6 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import vm from "node:vm";
 
 test("all three web and Android links can be set independently", async () => {
   const dir = await mkdtemp(join(tmpdir(), "omino-site-"));
@@ -38,28 +37,3 @@ test("all three web and Android links can be set independently", async () => {
   }
 });
 
-test("delivery checker handles available, unavailable and offline results", async () => {
-  const input = {value:"533001",addEventListener(){}}, output = {}, button = {};
-  let submit;
-  const form = { reportValidity:()=>true, querySelector:k=>({input,output,button})[k],
-    addEventListener:(_,fn)=>{ submit = fn; } };
-  let payload;
-  vm.runInNewContext(await readFile(new URL("public/coverage.js", import.meta.url),"utf8"), {
-    document:{querySelector: selector => selector === "#coverage" ? form : {addEventListener(){}}},
-    AbortController, setTimeout, clearTimeout,
-    fetch:async path=>{
-      if (path !== "/coverage/533001" || !payload) throw new Error();
-      return {ok:true,json:async()=>payload};
-    }
-  });
-  for (const [data,expected] of [
-    [{pincode:"533001",serviceable:true,city:"Kakinada",etaMinutes:30},/Kakinada.*30 min/],
-    [{pincode:"533001",serviceable:false},/yet/],
-    [null,/try again/]
-  ]) {
-    payload=data;
-    await submit({preventDefault(){}});
-    assert.match(output.textContent,expected);
-    assert.equal(button.disabled,false);
-  }
-});

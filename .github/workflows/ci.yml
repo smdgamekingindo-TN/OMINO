@@ -62,6 +62,8 @@ jobs:
 
       - name: Test company location and build site
         run: node --test apps/company/company.test.mjs apps/company/coverage.test.mjs && node apps/company/build.mjs
+      - name: Check company mobile layout and location fallback in Chrome
+        run: node --test apps/company/layout.test.mjs
       - name: Build and test standalone gateway
         working-directory: apps/load-balancer
         run: |
