@@ -1,0 +1,35 @@
+name: Verify public Android upgrade certificates
+on:
+  push:
+    paths: ['.github/workflows/compare-public-apks.yml']
+    branches: [main]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    if: github.event.before == 'ccb9a5f54a73173e39ed9c45b4664f5fa75f4eff'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51891250784
+          pattern: omino-*-apk
+          merge-multiple: true
+          path: apks
+      - name: Inspect APK metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download omino-android-51470788325-1 --pattern 'omino-*.apk' --dir previous
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          for file in previous/*.apk apks/*.apk; do
+            echo "Checking $file"
+            "$tools/aapt" dump badging "$file" > "$RUNNER_TEMP/details"
+            head -1 "$RUNNER_TEMP/details"
+            "$tools/apksigner" verify --verbose --print-certs "$file" > "$RUNNER_TEMP/certs"
+            grep -Ei 'SHA-256|signers|verified using' "$RUNNER_TEMP/certs" | head -25
+          done
