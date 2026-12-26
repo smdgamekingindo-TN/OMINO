@@ -107,7 +107,7 @@ export function createApiClient(options: ClientOptions) {
         `/search?q=${encodeURIComponent(q)}`,
       ),
     getCart: () => request<{ cart: Cart }>("/cart"),
-    quoteCart: (couponCode: string | null, tipPaise: number) => request<{ bill: Cart["bill"] }>("/cart/quote", { method: "POST", body: JSON.stringify({ couponCode, tipPaise }) }),
+    quoteCart: (couponCode: string | null, tipPaise: number, addressId?:string) => request<{ bill: Cart["bill"] }>("/cart/quote", { method: "POST", body: JSON.stringify({ couponCode, tipPaise, addressId }) }),
     setCartItem: (productId: string, quantity: number) =>
       request<{ cart: Cart }>("/cart", {
         method: "POST",

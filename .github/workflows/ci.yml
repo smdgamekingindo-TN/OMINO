@@ -90,7 +90,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test admin photo encoding and pending cart quantities
-        run: node --experimental-strip-types --test tests/admin-photo.test.mjs tests/product-photo-match.test.mjs apps/admin/product-import.test.mjs tests/mobile-photo.test.mjs tests/pending-quantity.test.mjs tests/delivery-viewport.test.mjs
+        run: node --experimental-strip-types --test tests/admin-photo.test.mjs tests/variable-fees.test.mjs tests/product-photo-match.test.mjs apps/admin/product-import.test.mjs tests/mobile-photo.test.mjs tests/pending-quantity.test.mjs tests/delivery-viewport.test.mjs
 
       - name: Test Android update selection
         run: node --experimental-strip-types --test tests/android-updates.test.mjs
@@ -149,6 +149,19 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           curl --retry 15 --retry-connrefused --retry-delay 1 --max-time 90 -fsS http://127.0.0.1:3001/ >/dev/null || { cat "$smoke/server.log"; exit 1; }
           node "$smoke/admin-navigation.browser.mjs" || { cat "$smoke/server.log"; exit 1; }
+
+      - name: Check customer password controls on mobile Chrome
+        timeout-minutes: 4
+        run: |
+          set -eu
+          smoke="$(mktemp -d)"
+          npm install --prefix "$smoke" --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
+          cp tests/customer-password.browser.mjs "$smoke/"
+          pnpm --filter @omino/web dev --hostname 127.0.0.1 >"$smoke/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 --max-time 90 -fsS http://127.0.0.1:3000/orders >/dev/null || { cat "$smoke/server.log"; exit 1; }
+          node "$smoke/customer-password.browser.mjs" || { cat "$smoke/server.log"; exit 1; }
 
       - name: Typecheck rider app
         run: pnpm --filter @omino/rider typecheck

@@ -11,10 +11,13 @@ type Zones = z.infer<typeof zonesSchema>;
 
 // Great-circle distance in km. A point on the boundary is included.
 export function matchZone(zones: Zones, point: Point) {
+  let nearest: (Zones[number] & {meters:number}) | undefined;
   const rad = Math.PI / 180;
-  return zones.find(zone => {
+  for (const zone of zones) {
     const a = Math.sin((point.lat-zone.lat)*rad/2)**2 +
       Math.cos(point.lat*rad)*Math.cos(zone.lat*rad)*Math.sin((point.lng-zone.lng)*rad/2)**2;
-    return 12742 * Math.asin(Math.sqrt(Math.min(1,a))) <= zone.radiusKm;
-  });
+    const km = 12742 * Math.asin(Math.sqrt(Math.min(1,a)));
+    if (km <= zone.radiusKm && (!nearest || km*1000 < nearest.meters)) nearest = {...zone,meters:km*1000};
+  }
+  return nearest;
 }

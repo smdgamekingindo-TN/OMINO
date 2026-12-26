@@ -1,4 +1,5 @@
 "use client";
+import { PasswordInput } from "@/components/PasswordInput";
 
 import { Gift, ShoppingCart, Sparkles, Timer } from "lucide-react";
 import { Artwork } from "@/components/Artwork";
@@ -82,7 +83,7 @@ export function CartDrawer({
   }, [pincode]);
 
   useEffect(() => {
-    if (addresses.length > 0 && !selectedAddressId) {
+    if (addresses.length > 0 && !addresses.some(a=>a.id===selectedAddressId)) {
       setSelectedAddressId(addresses[0].id);
     }
   }, [addresses, selectedAddressId]);
@@ -127,7 +128,7 @@ export function CartDrawer({
   const items = cart?.items ?? [];
   const rawItemTotal = cart?.bill.itemTotalPaise ?? 0;
   const [retry, setRetry] = useState(0);
-  const quoteKey = JSON.stringify([cart, couponCode, tipPaise, user?.id, user?.hasOminoPass, retry]);
+  const quoteKey = JSON.stringify([cart, selectedAddressId, couponCode, tipPaise, user?.id, user?.hasOminoPass, retry]);
   const [quote, setQuote] = useState<{ key: string; bill: Bill | null } | null>(null);
   const current = quote?.key === quoteKey ? quote : null;
   const bill = current?.bill;
@@ -135,7 +136,7 @@ export function CartDrawer({
   useEffect(() => {
     if (!open || !items.length) return;
     let cancelled = false;
-    void api.quoteCart(couponCode, tipPaise).then(({ bill }) => {
+    void api.quoteCart(couponCode, tipPaise, selectedAddressId || undefined).then(({ bill }) => {
       if (!cancelled) setQuote({ key: quoteKey, bill });
     }).catch(() => {
       if (!cancelled) setQuote({ key: quoteKey, bill: null });
@@ -213,6 +214,7 @@ export function CartDrawer({
         ? await editAddress(editingAddressId, payload)
         : await saveAddress(payload);
       setDeliveryPoint(undefined);
+      setRetry(n=>n+1);
       setSelectedAddressId(saved.id);
       setAddingAddress(false);
       setEditingAddressId(null);
@@ -665,6 +667,9 @@ export function CartDrawer({
                         {formatInr(bill.handlingFeePaise)}
                       </span>
                     </div>
+                    {bill.needsDeliveryPoint && <p role="status" className="text-amber-800">Estimated total. Add or edit an address using current location to confirm the delivery fee.</p>}
+                    {!!bill.distanceChargePaise && <p className="text-xs">Delivery includes {formatInr(bill.distanceChargePaise)} for distance ({(bill.distanceMeters ?? 0)/1000} km).</p>}
+                    {!!bill.itemChargePaise && <p className="text-xs">Handling includes {formatInr(bill.itemChargePaise)} for extra units.</p>}
                     {bill.smallCartFeePaise > 0 && (
                       <div className="flex justify-between">
                         <span>Small cart charge</span>
@@ -711,7 +716,7 @@ export function CartDrawer({
                     )}
                     {authMode.startsWith("legacy-") ? <input type="tel" required maxLength={10} value={legacyPhone} onChange={(e) => setLegacyPhone(e.target.value.replace(/\\D/g, ""))} placeholder="Existing 10-digit mobile number" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" /> : <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" autoComplete="email" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />}
                     {authMode !== "verify" && authMode !== "forgot" && !authMode.startsWith("legacy-") && (
-                      <input type="password" required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
+                      <PasswordInput key={authMode} required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
                     )}
                     {(authMode === "verify" || authMode === "legacy-verify") && (
                       <input inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
@@ -921,7 +926,7 @@ export function CartDrawer({
           <div className="border-t border-zinc-200 bg-white p-3.5">
             <button
               type="button"
-              disabled={checkoutBusy || !selectedAddressId}
+              disabled={checkoutBusy || !selectedAddressId || bill.needsDeliveryPoint}
               onClick={handlePlaceOrder}
               className="flex w-full items-center justify-between rounded-xl bg-[#0C831F] px-4 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#096b19] disabled:opacity-50"
             >

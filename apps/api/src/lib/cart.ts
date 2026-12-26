@@ -33,6 +33,11 @@ export async function checkoutPricing(executor: Pick<typeof db, "select"> = db) 
     .orderBy(desc(checkoutPricingEvents.id)).limit(1);
   const row = event?.config;
   const pricing = row ? {
+    perKmPaise: row.perKmPaise,
+    includedMeters: row.includedMeters,
+    perItemPaise: row.perItemPaise,
+    includedItems: row.includedItems,
+
     deliveryFeePaise: row.deliveryFeePaise,
     handlingFeePaise: row.handlingFeePaise,
     smallCartFeePaise: row.smallCartFeePaise,
@@ -66,7 +71,7 @@ export async function readCart(cartId: string, executor: Pick<typeof db, "select
     id: cartId,
     items,
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
-    bill: { ...calculateBill(itemTotalPaise, null, 0, false, pricing), pricing },
+    bill: { ...calculateBill(itemTotalPaise, null, 0, false, pricing, {items:items.reduce((sum,item)=>sum+item.quantity,0)}), pricing },
   };
 }
 

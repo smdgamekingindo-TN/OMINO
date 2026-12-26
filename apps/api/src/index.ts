@@ -1220,9 +1220,9 @@ async function coverage(pin?: string, point?: {lat:number;lng:number} | null, ex
   const hub = rows.find(row => row.pincode === "533001");
   if (hub?.zones?.length) {
     const zone = point && matchZone(hub.zones,point);
-    return {area: zone ? hub : undefined, radius:true, name:zone?.name};
+    return {area: zone ? hub : undefined, radius:true, name:zone?.name, meters:zone ? Math.round(zone.meters) : undefined};
   }
-  return {area:rows.find(row => row.pincode === pin), radius:false, name:undefined};
+  return {area:rows.find(row => row.pincode === pin), radius:false, name:undefined, meters:undefined};
 }
 
 function coverageError(radius:boolean, hasPoint:boolean) {
@@ -1505,13 +1505,13 @@ app.delete("/addresses/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null | undefined, tipPaise: number, hasOminoPass: boolean, pricing?: Parameters<typeof calculateBill>[4], executor: Pick<typeof db,"select"> = db) {
+async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null | undefined, tipPaise: number, hasOminoPass: boolean, pricing?: Parameters<typeof calculateBill>[4], executor: Pick<typeof db,"select"> = db, usage:{items:number;meters?:number} = {items:0}) {
   let bill = calculateBill(
     itemTotalPaise,
     couponCode,
     tipPaise,
     hasOminoPass,
-    pricing,
+    pricing, usage,
   );
 
   if (itemTotalPaise > 0 && couponCode && !bill.couponCode && !["FIRST20","OMINO50","FREEDEL"].includes(couponCode.trim().toUpperCase())) {
@@ -1527,7 +1527,7 @@ async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null 
         undefined,
         tipPaise,
         hasOminoPass,
-        pricing,
+        pricing, usage,
       );
       let extraDiscount = 0;
       let deliveryFee = base.deliveryFeePaise;
@@ -1553,6 +1553,7 @@ async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null 
       );
       bill = {
         ...base,
+        ...(dynCoupon.discountType === "free_delivery" ? {distanceChargePaise:0,needsDeliveryPoint:false} : {}),
         deliveryFeePaise: deliveryFee,
         discountPaise: extraDiscount,
         couponCode: dynCoupon.code,
@@ -1565,6 +1566,7 @@ async function quoteOrderBill(itemTotalPaise: number, couponCode: string | null 
 
 app.post("/cart/quote", async (c) => {
   const input = z.object({
+    addressId: resourceId.optional(),
     couponCode: z.string().max(64).nullable().optional(),
     tipPaise: z.number().int().min(0).max(100000).default(0),
   }).parse(await c.req.json());
@@ -1575,7 +1577,14 @@ app.post("/cart/quote", async (c) => {
     const [prior] = await db.select({id:orders.id}).from(orders).where(eq(orders.userId,customer.id)).limit(1);
     if (prior) code = null;
   }
-  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, code, input.tipPaise, Boolean(c.get("user")?.hasOminoPass), cart.bill.pricing);
+  let meters: number | undefined;
+  if (customer && input.addressId && cart.bill.pricing?.perKmPaise) {
+    const [destination] = await db.select({pin:addresses.pincode,point:addresses.deliveryPoint})
+      .from(addresses).where(and(eq(addresses.id,input.addressId),eq(addresses.userId,customer.id))).limit(1);
+    if (destination?.point) meters = (await coverage(destination.pin,destination.point)).meters;
+  }
+  const bill = await quoteOrderBill(cart.bill.itemTotalPaise, code, input.tipPaise, Boolean(customer?.hasOminoPass),
+    cart.bill.pricing,db,{items:cart.itemCount,meters});
   return c.json({ bill: { ...bill, pricing: cart.bill.pricing } });
 });
 
@@ -1619,13 +1628,16 @@ app.post("/orders", async (c) => {
       .limit(1);
     if (!address) throw Object.assign(new Error("Address not found"), { status: 404 });
 
-    const {area,radius} = await coverage(address.pincode,address.deliveryPoint,tx);
+    const {area,radius,meters} = await coverage(address.pincode,address.deliveryPoint,tx);
     if (!area) throw Object.assign(new Error(coverageError(radius,!!address.deliveryPoint)), { status: 400 });
 
     const cart = await readCart(cartId, tx);
     if (!cart.items.length) throw Object.assign(new Error("Cart is empty"), { status: 400 });
 
-    const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass, cart.bill.pricing, tx);
+    const bill = await quoteOrderBill(cart.bill.itemTotalPaise, body.couponCode, body.tipPaise ?? 0, user.hasOminoPass, cart.bill.pricing, tx, {items:cart.itemCount,meters});
+    if (bill.needsDeliveryPoint) throw Object.assign(new Error("Confirm your delivery location for a distance quote."),{status:409});
+    if ((bill.distanceChargePaise || bill.itemChargePaise) && body.expectedTotalPaise === undefined)
+      throw Object.assign(new Error("Review the current total before ordering."),{status:409});
     if (body.couponCode && !bill.couponCode) {
       throw Object.assign(new Error("Coupon unavailable or minimum not met. Remove it and try again."), { status: 409 });
     }
@@ -1663,7 +1675,7 @@ app.post("/orders", async (c) => {
         .where(and(eq(coupons.code,bill.couponCode),eq(coupons.isActive,true))).for("share");
       if (!active || lockedCart.bill.itemTotalPaise < active.minOrderPaise)
         throw Object.assign(new Error("Coupon changed. Refresh checkout."),{status:409});
-      const verified = await quoteOrderBill(lockedCart.bill.itemTotalPaise,body.couponCode,body.tipPaise??0,user.hasOminoPass,lockedCart.bill.pricing,tx);
+      const verified = await quoteOrderBill(lockedCart.bill.itemTotalPaise,body.couponCode,body.tipPaise??0,user.hasOminoPass,lockedCart.bill.pricing,tx,{items:lockedCart.itemCount,meters});
       if (verified.grandTotalPaise !== bill.grandTotalPaise || verified.couponCode !== bill.couponCode)
         throw Object.assign(new Error("Coupon changed. Refresh checkout."),{status:409});
     }
@@ -2668,7 +2680,13 @@ app.delete("/admin/banners/:id", async (c) => {
 app.put("/admin/delivery-zones", async c => {
   await requireAdmin(c, "areas:write");
   const zones = zonesSchema.parse(await c.req.json());
-  const [hub] = await db.update(serviceAreas).set({zones}).where(eq(serviceAreas.pincode,"533001")).returning();
+  const hub = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('omino.checkout.pricing'))`);
+    if (!zones.length && (await checkoutPricing(tx)).pricing.perKmPaise)
+      throw Object.assign(new Error("Disable distance pricing before removing the last area."),{status:409});
+    const [saved] = await tx.update(serviceAreas).set({zones}).where(eq(serviceAreas.pincode,"533001")).returning();
+    return saved;
+  });
   if (!hub) return c.json({error:"Kakinada delivery hub unavailable"},409);
   return c.json({zones:hub.zones});
 });
@@ -2693,7 +2711,10 @@ app.post("/admin/service-areas", async (c) => {
 
 app.delete("/admin/service-areas/:id", async (c) => {
   await requireAdmin(c, "areas:write");
-  await db.delete(serviceAreas).where(eq(serviceAreas.id, resourceId.parse(c.req.param("id"))));
+  const areaId = resourceId.parse(c.req.param("id"));
+  const [hub] = await db.select().from(serviceAreas).where(eq(serviceAreas.id,areaId));
+  if (hub?.pincode === "533001") return c.json({error:"Manage this hub under Delivery areas."},409);
+  await db.delete(serviceAreas).where(eq(serviceAreas.id,areaId));
   return c.json({ ok: true });
 });
 
@@ -3344,6 +3365,10 @@ app.get("/coupons", async (c) => {
 });
 
 const pricingConfigInput = z.object({
+  perKmPaise: z.number().int().min(0).max(100000).default(0),
+  includedMeters: z.number().int().min(0).max(100000).default(0),
+  perItemPaise: z.number().int().min(0).max(100000).default(0),
+  includedItems: z.number().int().min(0).max(10000).default(0),
   deliveryFeePaise: z.number().int().min(0).max(100000),
   handlingFeePaise: z.number().int().min(0).max(100000),
   smallCartFeePaise: z.number().int().min(0).max(100000),
@@ -3374,6 +3399,8 @@ app.post("/admin/pricing/activate", async (c) => {
         .where(eq(pricingConfigHistory.id, input.configurationId)).limit(1);
       if (!row) return null;
       pricingConfigInput.strip().parse(row);
+      if (row.perKmPaise && !(await coverage(undefined,undefined,tx)).radius)
+        throw Object.assign(new Error("Save a delivery area before enabling distance pricing."),{status:409});
     }
     await tx.insert(checkoutPricingEvents).values({ configurationId: input.configurationId, changedBy: admin.email });
     return checkoutPricing(tx);
@@ -3385,6 +3412,8 @@ app.post("/admin/pricing/activate", async (c) => {
 app.post("/admin/pricing/preview", async (c) => {
   await requireAdmin(c, "pricing:read");
   const input = z.object({
+    itemCount: z.number().int().min(1).max(10000).default(1),
+    distanceMeters: z.number().int().min(0).max(100000).default(0),
     itemTotalPaise: z.number().int().min(0).max(10000000),
     couponCode: z.string().max(64).optional(),
     tipPaise: z.number().int().min(0).max(100000).default(0),
@@ -3392,7 +3421,7 @@ app.post("/admin/pricing/preview", async (c) => {
   }).parse(await c.req.json());
   const [configuration] = await db.select().from(pricingConfigHistory)
     .orderBy(desc(pricingConfigHistory.createdAt), desc(pricingConfigHistory.id)).limit(1);
-  const bill = await quoteOrderBill(input.itemTotalPaise, input.couponCode, input.tipPaise, input.hasOminoPass, configuration);
+  const bill = await quoteOrderBill(input.itemTotalPaise, input.couponCode, input.tipPaise, input.hasOminoPass, configuration,db,{items:input.itemCount, meters:input.distanceMeters});
   return c.json({ bill, configurationId: configuration?.id ?? null, checkoutEnabled: (await checkoutPricing()).id !== null });
 });
 

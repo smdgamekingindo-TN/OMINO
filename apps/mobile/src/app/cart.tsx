@@ -43,6 +43,7 @@ export default function CartScreen() {
   } = useOmino();
 
   const [email, setEmail] = useState("");
+  const [showPassword,setShowPassword] = useState(false);
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -84,7 +85,7 @@ export default function CartScreen() {
 
   const items = cart?.items ?? [];
   const rawItemTotal = cart?.bill.itemTotalPaise ?? 0;
-  const quoteKey = JSON.stringify([cart, couponCode, tipPaise, user?.id, user?.hasOminoPass]);
+  const quoteKey = JSON.stringify([cart, selectedAddressId, couponCode, tipPaise, user?.id, user?.hasOminoPass]);
   const [quote, setQuote] = useState<{ key: string; bill: Bill } | null>(null);
   const [quoteError, setQuoteError] = useState("");
   const [quoteRetry, setQuoteRetry] = useState(0);
@@ -93,7 +94,7 @@ export default function CartScreen() {
     let cancelled = false;
     setQuoteError("");
     if (!cart?.items.length) return;
-    void api.quoteCart(couponCode, tipPaise).then(result => {
+    void api.quoteCart(couponCode, tipPaise, selectedAddressId || undefined).then(result => {
       if (!cancelled) setQuote({ key: quoteKey, bill: result.bill });
     }).catch(() => {
       if (!cancelled) setQuoteError("Unable to confirm your bill. Please retry.");
@@ -114,7 +115,9 @@ export default function CartScreen() {
     setAuthError(null);
     setBusy(true);
     try {
+      setShowPassword(false);
       await login(email.trim().toLowerCase(), password);
+      setPassword("");
     } catch (e) {
       setAuthError(e instanceof Error ? e.message : "Unable to log in");
     } finally {
@@ -467,6 +470,9 @@ export default function CartScreen() {
                     {formatInr(bill.handlingFeePaise)}
                   </Text>
                 </View>
+                {bill.needsDeliveryPoint && <Text style={styles.errText}>Estimated total. Add an address using current location to confirm delivery fees.</Text>}
+                {!!bill.distanceChargePaise && <Text style={styles.billLabel}>Delivery includes {formatInr(bill.distanceChargePaise)} for distance ({(bill.distanceMeters ?? 0)/1000} km).</Text>}
+                {!!bill.itemChargePaise && <Text style={styles.billLabel}>Handling includes {formatInr(bill.itemChargePaise)} for extra units.</Text>}
                 {bill.smallCartFeePaise > 0 && (
                   <View style={styles.billRow}>
                     <Text style={styles.billLabel}>Small cart charge</Text>
@@ -514,14 +520,15 @@ export default function CartScreen() {
                   placeholder="Email address"
                   style={styles.input}
                 />
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                  autoComplete="password"
-                  placeholder="Password"
-                  style={styles.input}
-                />
+                <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
+                  <TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword}
+                    autoComplete="current-password" autoCapitalize="none" autoCorrect={false}
+                    placeholder="Password" style={[styles.input,{flex:1,minWidth:0}]} />
+                  <Pressable accessibilityRole="button" accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+                    onPress={()=>setShowPassword(value=>!value)} style={{padding:12}}>
+                    <Text style={styles.linkText}>{showPassword ? "Hide" : "Show"}</Text>
+                  </Pressable>
+                </View>
                 <Pressable
                   onPress={handleLogin}
                   disabled={busy || !email.trim() || !password}
@@ -612,7 +619,7 @@ export default function CartScreen() {
 
                 <Pressable
                   onPress={handlePlaceOrder}
-                  disabled={busy || !selectedAddressId || !bill || itemActionBusy}
+                  disabled={busy || !selectedAddressId || !bill || bill.needsDeliveryPoint || itemActionBusy}
                   style={styles.checkoutBtn}
                 >
                   <Text style={styles.checkoutText}>

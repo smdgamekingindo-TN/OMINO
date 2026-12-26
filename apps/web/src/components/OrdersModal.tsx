@@ -1,4 +1,5 @@
 "use client";
+import { PasswordInput } from "@/components/PasswordInput";
 
 import { Package } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -178,7 +179,7 @@ export function OrdersModal({
                 <input type="email" required value={migrationEmail} onChange={(e) => setMigrationEmail(e.target.value)} placeholder="New email address" className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
                 {migrationSent && <>
                   <input inputMode="numeric" maxLength={6} required value={migrationCode} onChange={(e) => setMigrationCode(e.target.value.replace(/\\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
-                  <input type="password" minLength={10} required value={migrationPassword} onChange={(e) => setMigrationPassword(e.target.value)} placeholder="New password (10+ characters)" className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                  <PasswordInput  minLength={10} required value={migrationPassword} onChange={(e) => setMigrationPassword(e.target.value)} placeholder="New password (10+ characters)" className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
                   {migrationDevOtp && <p className="text-xs text-amber-800">Development OTP: {migrationDevOtp}</p>}
                 </>}
                 <button disabled={migrationBusy || !migrationEmail.trim() || (migrationSent && (migrationCode.length !== 6 || migrationPassword.length < 10))} className="rounded-lg bg-amber-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{migrationBusy ? "Please wait..." : migrationSent ? "Verify and migrate account" : "Send verification code"}</button>
@@ -194,7 +195,7 @@ export function OrdersModal({
               <form onSubmit={handleAuth} className="space-y-3">
                 {authMode === "register" && <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name (optional)" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
                 <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" autoComplete="email" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />
-                {authMode !== "verify" && authMode !== "forgot" && !authMode.startsWith("legacy-") && <input type="password" required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
+                {authMode !== "verify" && authMode !== "forgot" && !authMode.startsWith("legacy-") && <PasswordInput key={authMode} required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
                 {authMode === "verify" && <input inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
                 <button type="submit" disabled={busy || !email.trim() || (authMode === "verify" ? otp.length !== 6 : authMode === "forgot" ? false : !password)} className="w-full rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
                   {busy ? "Please wait..." : authMode === "legacy-phone" ? "Send SMS / WhatsApp OTP" : authMode === "legacy-verify" ? "Verify existing account" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}

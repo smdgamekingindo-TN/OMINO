@@ -2155,6 +2155,18 @@ export default function AdminPage() {
 
 
 
+const variableFields = [
+  ["perKmPaise","Delivery per extra km","₹",100,1000],
+  ["includedMeters","Distance included","km",1000,100],
+  ["perItemPaise","Handling per extra unit","₹",100,1000],
+  ["includedItems","Units included","units",1,10000],
+] as const;
+
+function variableSummary(pricing:PricingConfig) {
+  return "Delivery +" + formatInr(pricing.perKmPaise ?? 0) + "/km after " + (pricing.includedMeters ?? 0)/1000 +
+    " km · Handling +" + formatInr(pricing.perItemPaise ?? 0) + "/unit after " + (pricing.includedItems ?? 0) + " units";
+}
+
 const priceFields = [
   ["deliveryFeePaise", "Delivery"],
   ["handlingFeePaise", "Handling"],
@@ -2207,10 +2219,14 @@ function CheckoutPricing({ request }: { request: <T>(path: string, init?: Reques
       <p role="status">{message}</p>
       {data && <fieldset disabled={busy} className="space-y-4">
         <p>Live · {data.active.id ? "Custom" : "Default"} · {priceFields.map(([key, name]) => name + " " + formatInr(data.active.pricing[key])).join(" · ")}</p>
+        <p>{variableSummary(data.active.pricing)}</p>
         <form key={draft?.id ?? "default"} className="flex flex-wrap items-end gap-3" onSubmit={event => {
           event.preventDefault();
           const values = new FormData(event.currentTarget);
-          const input = Object.fromEntries(priceFields.map(([key]) => [key, Math.round(Number(values.get(key)) * 100)]));
+          const input = Object.fromEntries([
+            ...priceFields.map(([key]) => [key, Math.round(Number(values.get(key)) * 100)]),
+            ...variableFields.map(([key,,,scale]) => [key, Math.round(Number(values.get(key))*scale)]),
+          ]);
           void run(async () => {
             await request("/admin/pricing", { method: "PUT", body: JSON.stringify(input) });
             await load();
@@ -2220,9 +2236,19 @@ function CheckoutPricing({ request }: { request: <T>(path: string, init?: Reques
           {priceFields.map(([key, name]) => <label key={key}>{name} (₹)
             <input className="block w-full max-w-40 rounded border p-2" type="number" min="0" max={key.includes("Threshold") ? 100000 : 1000} required step="0.01" name={key} defaultValue={(draft ?? data.active.pricing)[key] / 100} />
           </label>)}
-          <button className="rounded border p-2" type="submit">Save draft</button>
+          <div className="w-full rounded-xl bg-emerald-50 p-3 text-emerald-950">
+            <h3 className="font-bold">Distance and quantity</h3>
+            <p className="my-2 text-xs leading-5">Set either rate to zero to switch it off. Distance is measured in a straight line from the nearest covering area centre. Free delivery waives the distance charge. Quantity counts all units, including repeats.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {variableFields.map(([key,label,unit,scale,max])=><label key={key}>{label} ({unit})
+                <input className="mt-1 block w-full rounded-lg border bg-white p-2" type="number" name={key} required min={0} max={max}
+                  step={1/scale} defaultValue={((draft ?? data.active.pricing)[key] ?? 0)/scale} />
+              </label>)}
+            </div>
+          </div>
+          <button className="rounded-xl bg-emerald-800 px-4 py-3 font-bold text-white" type="submit">Save draft</button>
         </form>
-        {draft && <p>Latest saved · {priceFields.map(([key, name]) => name + " " + formatInr(draft[key])).join(" · ")} · {draft.changedBy}</p>}
+        {draft && <p>Latest saved · {priceFields.map(([key, name]) => name + " " + formatInr(draft[key])).join(" · ")} · {variableSummary(draft)} · {draft.changedBy}</p>}
         {draft && <form className="flex flex-wrap items-center gap-3" onSubmit={event => {
           event.preventDefault();
           const values = new FormData(event.currentTarget);
@@ -2230,14 +2256,17 @@ function CheckoutPricing({ request }: { request: <T>(path: string, init?: Reques
             const result = await request<{ bill: Bill; configurationId: string }>("/admin/pricing/preview", {
               method: "POST", body: JSON.stringify({
                 itemTotalPaise: Math.round(Number(values.get("subtotal")) * 100),
+                itemCount:Number(values.get("itemCount")), distanceMeters:Math.round(Number(values.get("km"))*1000),
                 couponCode: values.get("coupon"), hasOminoPass: values.has("pass"),
               }),
             });
             if (result.configurationId !== draft.id) return "Draft changed. Reload pricing.";
             const b = result.bill;
-            return "Preview · Delivery " + formatInr(b.deliveryFeePaise) + " · Handling " + formatInr(b.handlingFeePaise) + " · Small cart " + formatInr(b.smallCartFeePaise) + " · Discount " + formatInr(b.discountPaise) + " · Total " + formatInr(b.grandTotalPaise);
+            return "Preview · Distance add-on " + formatInr(b.distanceChargePaise ?? 0) + " · Quantity add-on " + formatInr(b.itemChargePaise ?? 0) + " · Delivery including add-on " + formatInr(b.deliveryFeePaise) + " · Handling " + formatInr(b.handlingFeePaise) + " · Small cart " + formatInr(b.smallCartFeePaise) + " · Discount " + formatInr(b.discountPaise) + " · Total " + formatInr(b.grandTotalPaise);
           });
         }}>
+          <label>Distance (km) <input className="w-24 rounded border p-2" type="number" name="km" min="0" max="100" step="0.001" required defaultValue="2.5" /></label>
+          <label>Units <input className="w-20 rounded border p-2" type="number" name="itemCount" min="1" max="10000" required defaultValue="3" /></label>
           <label>Subtotal ₹ <input className="w-24 border p-2" name="subtotal" type="number" required min="0" step="0.01" defaultValue="150" /></label>
           <input className="min-w-0 max-w-full rounded border p-2" name="coupon" placeholder="Coupon code" maxLength={24} />
           <label><input type="checkbox" name="pass" /> OMINO Pass</label>

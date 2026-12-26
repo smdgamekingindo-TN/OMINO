@@ -5,6 +5,11 @@ export const FREE_DELIVERY_THRESHOLD_PAISE = 19900;
 export const SMALL_CART_THRESHOLD_PAISE = 9900;
 
 export type PricingConfig = {
+  perKmPaise?: number;
+  includedMeters?: number;
+  perItemPaise?: number;
+  includedItems?: number;
+
   deliveryFeePaise: number;
   handlingFeePaise: number;
   smallCartFeePaise: number;
@@ -13,6 +18,10 @@ export type PricingConfig = {
 };
 
 export const DEFAULT_PRICING_CONFIG: Readonly<PricingConfig> = Object.freeze({
+  perKmPaise: 0,
+  includedMeters: 0,
+  perItemPaise: 0,
+  includedItems: 0,
   deliveryFeePaise: DELIVERY_FEE_PAISE,
   handlingFeePaise: HANDLING_FEE_PAISE,
   smallCartFeePaise: SMALL_CART_FEE_PAISE,
@@ -50,6 +59,10 @@ export const AVAILABLE_COUPONS: CouponDef[] = [
 
 export type Bill = {
   pricing?: Readonly<PricingConfig>;
+  distanceChargePaise?: number;
+  itemChargePaise?: number;
+  distanceMeters?: number;
+  needsDeliveryPoint?: boolean;
   itemTotalPaise: number;
   deliveryFeePaise: number;
   handlingFeePaise: number;
@@ -67,18 +80,21 @@ export function calculateBill(
   tipPaise = 0,
   hasOminoPass = false,
   pricing: Readonly<PricingConfig> = DEFAULT_PRICING_CONFIG,
+  usage: {items:number; meters?:number} = {items:0},
 ): Bill {
   const normalizedCode = couponCode?.trim().toUpperCase() || null;
   const safeTip = itemTotalPaise === 0 ? 0 : Math.max(0, Math.round(tipPaise));
 
+  const distanceCharge = Math.round(Math.max(0,(usage.meters ?? 0)-(pricing.includedMeters ?? 0)) * (pricing.perKmPaise ?? 0) / 1000);
+  const itemCharge = Math.max(0,usage.items-(pricing.includedItems ?? 0)) * (pricing.perItemPaise ?? 0);
   let deliveryFeePaise =
     itemTotalPaise === 0 ||
     hasOminoPass ||
     itemTotalPaise >= pricing.freeDeliveryThresholdPaise
       ? 0
-      : pricing.deliveryFeePaise;
+      : pricing.deliveryFeePaise + distanceCharge;
   const handlingFeePaise =
-    itemTotalPaise === 0 || hasOminoPass ? 0 : pricing.handlingFeePaise;
+    itemTotalPaise === 0 || hasOminoPass ? 0 : pricing.handlingFeePaise + itemCharge;
   const smallCartFeePaise =
     itemTotalPaise > 0 && itemTotalPaise < pricing.smallCartThresholdPaise
       ? pricing.smallCartFeePaise
@@ -110,6 +126,10 @@ export function calculateBill(
     discountPaise;
 
   return {
+    ...(pricing.perKmPaise ? {distanceChargePaise:deliveryFeePaise ? distanceCharge : 0,
+      distanceMeters:usage.meters, needsDeliveryPoint:usage.meters === undefined && !hasOminoPass &&
+        itemTotalPaise > 0 && itemTotalPaise < pricing.freeDeliveryThresholdPaise && appliedCoupon !== "FREEDEL"} : {}),
+    ...(pricing.perItemPaise ? {itemChargePaise:handlingFeePaise ? itemCharge : 0} : {}),
     itemTotalPaise,
     deliveryFeePaise,
     handlingFeePaise,

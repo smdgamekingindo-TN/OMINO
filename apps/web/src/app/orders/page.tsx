@@ -1,4 +1,5 @@
 "use client";
+import { PasswordInput } from "@/components/PasswordInput";
 
 import { Package, Sparkles } from "lucide-react";
 import { Artwork } from "@/components/Artwork";
@@ -202,10 +203,10 @@ export default function OrdersPage() {
                 <input type="email" autoComplete="email" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
               )}
               {authMode === "register" && (
-                <input type="password" autoComplete="new-password" minLength={10} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (minimum 10 characters)" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
+                <PasswordInput key={authMode} autoComplete="new-password" minLength={10} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (minimum 10 characters)" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
               )}
               {authMode === "login" && (
-                <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
+                <PasswordInput key={authMode} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
               )}
               {(authMode === "verify" || authMode === "legacy-verify") && (
                 <input autoComplete="one-time-code" aria-label="Six-digit verification code" inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit verification code" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
@@ -240,7 +241,7 @@ export default function OrdersPage() {
                 {migrationSent && (
                   <>
                     <input inputMode="numeric" maxLength={6} value={migrationCode} onChange={(e) => setMigrationCode(e.target.value.replace(/\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm" />
-                    <input type="password" minLength={10} value={migrationPassword} onChange={(e) => setMigrationPassword(e.target.value)} placeholder="New password (10+ characters)" className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm" />
+                    <PasswordInput  minLength={10} value={migrationPassword} onChange={(e) => setMigrationPassword(e.target.value)} placeholder="New password (10+ characters)" className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm" />
                     {migrationDevOtp && <p className="text-xs font-semibold text-amber-900">Development OTP: {migrationDevOtp}</p>}
                   </>
                 )}

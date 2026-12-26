@@ -532,6 +532,11 @@ export const partnerApplications = pgTable("partner_applications", {
 ]);
 
 export const pricingConfigHistory = pgTable("pricing_config_history", {
+  perKmPaise: integer("per_km_paise").notNull().default(0),
+  includedMeters: integer("included_meters").notNull().default(0),
+  perItemPaise: integer("per_item_paise").notNull().default(0),
+  includedItems: integer("included_items").notNull().default(0),
+
   id: uuid("id").defaultRandom().primaryKey(),
   deliveryFeePaise: integer("delivery_fee_paise").notNull(),
   handlingFeePaise: integer("handling_fee_paise").notNull(),

@@ -2117,6 +2117,21 @@ describe("OMINO API endpoints", () => {
     };
     const beforePricing = await activePrices();
     try {
+      const sampleRates = {deliveryFeePaise:1200,handlingFeePaise:300,smallCartFeePaise:400,
+        freeDeliveryThresholdPaise:30000,smallCartThresholdPaise:5000,perKmPaise:800,
+        includedMeters:1000,perItemPaise:200,includedItems:2};
+      const variable = await app.request("/admin/pricing",{method:"PUT",headers:pricingHeaders,body:JSON.stringify(sampleRates)});
+      assert.equal(variable.status,200);
+      const sample = await app.request("/admin/pricing/preview",{method:"POST",headers:pricingHeaders,
+        body:JSON.stringify({itemTotalPaise:15000,itemCount:5,distanceMeters:2500})});
+      assert.equal(sample.status,200);
+      const sampleBill = (await sample.json()).bill;
+      assert.equal(sampleBill.deliveryFeePaise,2400);
+      assert.equal(sampleBill.handlingFeePaise,900);
+      assert.equal(sampleBill.grandTotalPaise,18300);
+      assert.equal((await app.request("/admin/pricing",{method:"PUT",headers:pricingHeaders,
+        body:JSON.stringify({...sampleRates,includedItems:2.5})})).status,400);
+      assert.deepEqual(await activePrices(),beforePricing);
       const saved = await app.request("/admin/pricing", {
         method: "PUT", headers: pricingHeaders,
         body: JSON.stringify({ deliveryFeePaise: 1200, handlingFeePaise: 300, smallCartFeePaise: 400,

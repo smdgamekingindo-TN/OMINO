@@ -271,6 +271,12 @@ jobs:
           tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           jq -n --arg tag "$tag" '{tag:$tag,builds:{}}' > omino-updates.json
           files=()
+          previous="$(gh release view --json tagName --jq .tagName)"
+          mkdir -p "$RUNNER_TEMP/previous"
+          gh release download "$previous" --pattern 'omino-*.apk' --dir "$RUNNER_TEMP/previous"
+          signer() {
+            "$tools/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+          }
           for role in customer rider merchant; do
             case "$role" in
               customer) local_apk="OMINO.apk" ;;
@@ -288,6 +294,13 @@ jobs:
             [[ "$package" == "com.omino.${role/customer/client}" && "$code" =~ ^[1-9][0-9]*$ ]]
             jq --arg id "$package" --argjson code "$code" '.builds[$id]=$code' omino-updates.json > next.json
             mv next.json omino-updates.json
+            old="$RUNNER_TEMP/previous/$apk"
+            old_signer="$(signer "$old")"
+            [[ -n "$old_signer" && "$old_signer" == "$(signer "$apk")" ]] || { echo "::error::Signing certificate changed for $role"; exit 1; }
+            "$tools/aapt" dump badging "$old" > "$RUNNER_TEMP/previous.txt"
+            old_code="$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" "$RUNNER_TEMP/previous.txt")"
+            [[ "$old_code" =~ ^[1-9][0-9]*$ && "$code" -gt "$old_code" ]] || { echo "::error::Version must increase for $role"; exit 1; }
+            echo "$role certificate matched and version increased from $old_code to $code"
             files+=("$apk")
           done
           sha256sum "${files[@]}" > SHA256SUMS
@@ -295,4 +308,3 @@ jobs:
             --notes "Choose the APK for your role and open it on Android to install the update." \
             "${files[@]}" omino-updates.json SHA256SUMS
           gh release edit "$tag" --draft=false --latest
-

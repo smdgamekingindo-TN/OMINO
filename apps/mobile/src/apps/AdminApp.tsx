@@ -1344,6 +1344,10 @@ function ReplacePhoto({ label, current, save }: Pick<PhotoProps, "label" | "curr
 }
 
 const pricingFields = [
+  ["perKmPaise","Delivery per extra km",1000],
+  ["includedMeters","Distance included",100],
+  ["perItemPaise","Handling per extra unit",1000],
+  ["includedItems","Units included",10000],
   ["deliveryFeePaise", "Delivery fee", 1000],
   ["handlingFeePaise", "Handling fee", 1000],
   ["smallCartFeePaise", "Small-cart fee", 1000],
@@ -1351,6 +1355,8 @@ const pricingFields = [
   ["smallCartThresholdPaise", "Small-cart threshold", 100000],
 ] as const;
 type PricingKey = typeof pricingFields[number][0];
+const feeScale = (key:PricingKey) => key==="includedMeters" ? 1000 : key==="includedItems" ? 1 : 100;
+const feeUnit = (key:PricingKey) => key==="includedMeters" ? "km" : key==="includedItems" ? "units" : "₹";
 type PricingValues = Record<PricingKey, number>;
 type PricingHistory = PricingValues & { id: string; changedBy: string; createdAt: string };
 
@@ -1363,6 +1369,8 @@ function PricingPanel({ token }: { token: string }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<string | null>(null);
+  const [sampleKm,setSampleKm] = useState("2.5");
+  const [sampleUnits,setSampleUnits] = useState("3");
   const [previewTotal, setPreviewTotal] = useState("500");
   const load = useCallback(async () => {
     setLoading(true); setReady(false); setError("");
@@ -1371,7 +1379,7 @@ function PricingPanel({ token }: { token: string }) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Unable to load pricing");
       const values: Partial<Record<PricingKey, string>> = {};
-      for (const [key] of pricingFields) values[key] = (data.configuration[key] / 100).toFixed(2);
+      for (const [key] of pricingFields) values[key] = String((data.configuration[key] ?? 0) / feeScale(key));
       setDraft(values); setHistory(data.history ?? []); setActive({ id: data.active?.id ?? null, version: data.active?.version ?? 0 }); setReady(true);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load pricing"); }
     finally { setLoading(false); }
@@ -1383,10 +1391,10 @@ function PricingPanel({ token }: { token: string }) {
     for (const [key, label, max] of pricingFields) {
       const raw = (draft[key] ?? "").trim();
       const amount = Number(raw);
-      if (!/^\d+(\.\d{1,2})?$/.test(raw) || !Number.isFinite(amount) || amount < 0 || amount > max) {
-        setError(label + ": enter a valid amount from ₹0 to ₹" + max); return;
+      if (!/^\d+(\.\d{1,3})?$/.test(raw) || (key === "includedItems" && !Number.isInteger(amount)) || (feeScale(key)===100 && (raw.split(".")[1]?.length ?? 0)>2) || !Number.isFinite(amount) || amount < 0 || amount > max) {
+        setError(label + ": enter 0 to " + max + " " + feeUnit(key)); return;
       }
-      values[key] = Math.round(amount * 100);
+      values[key] = Math.round(amount * feeScale(key));
     }
     setLoading(true); setError(""); setMessage("");
     try {
@@ -1399,8 +1407,12 @@ function PricingPanel({ token }: { token: string }) {
     finally { setLoading(false); }
   }
   async function previewCharges() {
+    if (!/^\d+(\.\d{1,3})?$/.test(sampleKm) || Number(sampleKm)>100 ||
+        !/^\d+$/.test(sampleUnits) || Number(sampleUnits)<1 || Number(sampleUnits)>10000) {
+      setError("Use 0–100 km and 1–10,000 units."); return;
+    }
     const amount = Number(previewTotal);
-    if (!/^\\d+(\\.\\d{1,2})?$/.test(previewTotal.trim()) || !Number.isFinite(amount) || amount < 0 || amount > 100000) {
+    if (!/^\d+(\.\d{1,2})?$/.test(previewTotal.trim()) || !Number.isFinite(amount) || amount < 0 || amount > 100000) {
       setError("Enter a valid sample cart amount (₹0–₹100,000).");
       return;
     }
@@ -1409,7 +1421,7 @@ function PricingPanel({ token }: { token: string }) {
       const response = await fetch(API_URL + "/admin/pricing/preview", {
         method: "POST",
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-        body: JSON.stringify({ itemTotalPaise: Math.round(amount * 100), tipPaise: 0, hasOminoPass: false }),
+        body: JSON.stringify({ itemTotalPaise: Math.round(amount * 100), distanceMeters:Math.round(Number(sampleKm)*1000), itemCount:Number(sampleUnits), tipPaise: 0, hasOminoPass: false }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Unable to preview charges");
@@ -1439,9 +1451,9 @@ function PricingPanel({ token }: { token: string }) {
   return <View style={{ gap: 12 }}>
     <View style={styles.productCard}>
       <Text style={styles.heading}>Pricing & charges</Text>
-      <Text style={styles.sectionHint}>Set delivery, handling and small-cart fees. Save a draft, then activate it explicitly to apply charges at checkout. All amounts are in INR.</Text>
+      <Text style={styles.sectionHint}>Set delivery, handling and small-cart fees. Save a draft, then activate it explicitly to apply charges at checkout. Zero rates disable add-ons. Distance is straight-line from the nearest covering centre. Each unit counts.</Text>
       {pricingFields.map(([key, label]) => <View key={key}>
-        <Text style={styles.fieldLabel}>{label} (₹)</Text>
+        <Text style={styles.fieldLabel}>{label} ({feeUnit(key)})</Text>
         <TextInput accessibilityLabel={label} editable={ready && !loading} keyboardType="decimal-pad" value={draft[key] ?? ""} onChangeText={value => setDraft(current => ({ ...current, [key]: value }))} style={styles.input} />
       </View>)}
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -1452,6 +1464,11 @@ function PricingPanel({ token }: { token: string }) {
     <View style={styles.productCard}>
       <Text style={styles.heading}>Preview customer checkout</Text>
       <Text style={styles.sectionHint}>Preview uses the latest saved draft, which may differ from active checkout charges. Save your edits first to preview them. This does not activate charges.</Text>
+      <Text style={styles.fieldLabel}>Sample distance (km)</Text>
+      <TextInput keyboardType="decimal-pad" value={sampleKm} onChangeText={setSampleKm} style={styles.input} />
+      <Text style={styles.fieldLabel}>Sample units</Text>
+      <TextInput keyboardType="number-pad" value={sampleUnits} onChangeText={setSampleUnits} style={styles.input} />
+      <Text style={styles.fieldLabel}>Sample subtotal (₹)</Text>
       <TextInput accessibilityLabel="Sample cart value in rupees" keyboardType="decimal-pad" value={previewTotal} onChangeText={setPreviewTotal} style={styles.input} />
       <Pressable disabled={loading} style={styles.secondary} onPress={() => void previewCharges()}><Text style={styles.secondaryText}>Preview charges</Text></Pressable>
       {!!preview && <Text style={styles.link}>{preview}</Text>}
@@ -1463,7 +1480,7 @@ function PricingPanel({ token }: { token: string }) {
     {history.map(row => <View key={row.id} style={styles.productCard}>
       <Text style={styles.orderTitle}>{new Date(row.createdAt).toLocaleString()}</Text>
       <Text style={styles.muted}>{row.changedBy}</Text>
-      {pricingFields.map(([key, label]) => <View key={key} style={styles.toolbar}><Text style={styles.muted}>{label}</Text><Text style={styles.amount}>₹{(row[key] / 100).toFixed(2)}</Text></View>)}
+      {pricingFields.map(([key, label]) => <View key={key} style={styles.toolbar}><Text style={styles.muted}>{label}</Text><Text style={styles.amount}>{(row[key] ?? 0)/feeScale(key)} {feeUnit(key)}</Text></View>)}
       <Pressable disabled={loading || active.id === row.id} style={[styles.primary, { opacity: loading || active.id === row.id ? 0.5 : 1 }]} onPress={() => Alert.alert("Activate these charges?", "This will change fees for new customer checkouts.", [{ text: "Cancel", style: "cancel" }, { text: "Activate", onPress: () => void activate(row.id) }])}><Text style={styles.primaryText}>{active.id === row.id ? "Active charges" : "Activate for checkout"}</Text></Pressable>
     </View>)}
   </View>;

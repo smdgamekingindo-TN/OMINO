@@ -14,6 +14,7 @@ try {
     "0020_partner_applications.sql",
     "0021_catalog_and_request_images.sql",
     "0022_pricing_config.sql",
+    "0029_variable_fees.sql",
     "0023_checkout_pricing.sql",
     "0024_auth_limits.sql",
     "0025_shop.sql",
