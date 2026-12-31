@@ -113,7 +113,7 @@ import {
 import { checkoutPricing, clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
 import { hasAdminPermission, type AdminPermission } from "./lib/admin-access";
 import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
-import { sendEmail, sendVerificationOtp, sendPasswordReset } from "./lib/email";
+import { sendPartnerPasswordResetOtp, sendVerificationOtp, sendPasswordReset } from "./lib/email";
 import { isFirebaseMessagingConfigured, sendFirebasePush } from "./lib/firebase-messaging";
 import { dispatchOtp } from "./lib/messaging";
 import {
@@ -2807,10 +2807,7 @@ for (const role of ["merchant", "rider"] as const) {
         expiresAt: new Date(Date.now() + 15 * 60_000),
       });
       try {
-        if (process.env.NODE_ENV !== "test") await sendEmail({
-          to: email, subject: "OMINO password reset code",
-          text: `Your OMINO ${role} password reset code is ${code}. It expires in 15 minutes. Never share this code. If you did not request it, ignore this email.`,
-        });
+        if (process.env.NODE_ENV !== "test") await sendPartnerPasswordResetOtp(email, role, code);
       } catch {
         await db.delete(emailChallenges).where(and(eq(emailChallenges.email, challengeEmail), eq(emailChallenges.codeHash, hashValue(code))));
         return c.json({ error: "Email delivery is temporarily unavailable" }, 503);
