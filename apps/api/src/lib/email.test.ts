@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sendEmail, sendVerificationOtp, sendPasswordReset } from "./email";
+import { sendPartnerPasswordResetOtp, sendVerificationOtp, sendPasswordReset } from "./email";
 
-test("Resend sends the expected template variables while preserving partner reset text", async () => {
+test("Resend sends the expected template variables and branded partner reset OTPs", async () => {
   const envKeys = ["RESEND_API_KEY", "EMAIL_FROM", "RESEND_OTP_TEMPLATE", "RESEND_RESET_TEMPLATE", "NODE_ENV"] as const;
   const saved = new Map(envKeys.map((key) => [key, process.env[key]] as const));
   const originalFetch = globalThis.fetch;
@@ -23,8 +23,9 @@ test("Resend sends the expected template variables while preserving partner rese
     };
     await sendVerificationOtp("recipient@example.test", "012345");
     await sendPasswordReset("recipient@example.test", "https://shop.example.test/reset-password?token=fixture");
-    await sendEmail({ to: "recipient@example.test", subject: "Partner code", text: "15 minute code" });
-    assert.equal(requests.length, 3);
+    await sendPartnerPasswordResetOtp("recipient@example.test", "rider", "012345");
+    await sendPartnerPasswordResetOtp("recipient@example.test", "merchant", "009876");
+    assert.equal(requests.length, 4);
     for (const request of requests) {
       assert.equal(request.url, "https://api.resend.com/emails");
       assert.equal(request.headers.get("authorization"), "Bearer fixture-only");
@@ -37,16 +38,29 @@ test("Resend sends the expected template variables while preserving partner rese
     });
     assert.equal(requests[0].body.text, undefined);
     assert.equal(requests[1].body.html, undefined);
-    assert.equal(requests[2].body.template, undefined);
-    assert.equal(requests[2].body.text, "15 minute code");
+    for (const [index, role, code] of [[2, "Rider", "012345"], [3, "Merchant", "009876"]] as const) {
+      const body = requests[index].body;
+      assert.equal(body.template, undefined);
+      assert.equal(body.subject, `Your OMINO ${role} password reset code`);
+      for (const format of [body.text, body.html]) {
+        assert.equal(typeof format, "string");
+        assert.match(String(format), new RegExp(code));
+        assert.match(String(format), /15 minutes/);
+        assert.match(String(format), new RegExp(`OMINO ${role}`));
+        assert.match(String(format), /Never share this code/);
+      }
+      assert.match(String(body.html), /YOUR PASSWORD RESET CODE/);
+      assert.doesNotMatch(String(body.html), /RESET_URL|\{\{OTP\}\}/);
+    }
 
     process.env.RESEND_OTP_TEMPLATE = "custom-template";
     await sendVerificationOtp("recipient@example.test", "012345");
-    assert.deepEqual(requests[3].body.template, { id: "custom-template", variables: { OTP: "012345" } });
+    assert.deepEqual(requests[4].body.template, { id: "custom-template", variables: { OTP: "012345" } });
 
     await assert.rejects(sendVerificationOtp("recipient@example.test", "123"), /Invalid verification code format/);
     await assert.rejects(sendPasswordReset("recipient@example.test", "http://shop.example.test/reset"), /HTTPS/);
-    assert.equal(requests.length, 4);
+    await assert.rejects(sendPartnerPasswordResetOtp("recipient@example.test", "rider", "<script>"), /Invalid password reset code format/);
+    assert.equal(requests.length, 5);
 
     globalThis.fetch = async () => new Response("sensitive provider body", {status: 403});
     await assert.rejects(sendVerificationOtp("recipient@example.test", "012345"),
